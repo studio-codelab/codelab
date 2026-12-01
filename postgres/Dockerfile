@@ -10,7 +10,7 @@
 # tag Git -- les quatre images sortent ensemble, comme toujours. Attention,
 # un saut de version majeure demande une migration du repertoire de donnees
 # (pg_upgrade ou dump/restore) : ce n'est pas un simple changement de tag.
-FROM postgres:18
+FROM postgres:19
 
 # pgvector : le type « vector » et ses index, dans la base qu'on a deja.
 #
