@@ -16,7 +16,7 @@
 #   mesures, contre 146 Mo pour node et npm officiels.
 # ESSAYE ET ECARTE : NodeSource, comme codelab-dev. Un depot apt et sa cle en
 #   plus, pour le meme binaire, et gnupg a installer puis retirer.
-FROM node:24-trixie-slim AS node
+FROM node:25-trixie-slim AS node
 
 # TAILSCALE : l'acces depuis internet par Tailscale Funnel, une adresse fixe
 # en https sans domaine a payer (voir app/app.py, 14-tunnel). Les
