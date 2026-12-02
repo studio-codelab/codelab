@@ -430,8 +430,8 @@ PYBASES
 # correctement !!! ». Une session Remote-SSH, c'est le serveur VS Code, son
 # hote d'extensions, les serveurs de langage, et les agents -- Claude Code et
 # Codex, chacun son processus. Tout tient sous le plafond de codelab-dev
-# (mem_limit, 1280 Mo : le tiers d'une machine de 4 Go, voir
-# docker-compose.yml). Quand il est atteint, le noyau tue un processus du
+# (mem_limit, 2560 Mo et 4096 processus : le tiers d'une machine de 8 Go,
+# voir docker-compose.yml). Quand il est atteint, le noyau tue un processus du
 # conteneur, souvent le plus gros, et VS Code ne dit que « l'hote
 # d'extensions s'est arrete » ou se reconnecte : rien ne nommait la cause.
 #
@@ -607,7 +607,7 @@ def rapport():
     if m["tues"] or tues:
         print()
         print("Pour alleger : ferme les fenetres VS Code et les terminaux inutiles, une session")
-        print("d'agent a la fois. Si la machine a plus de 4 Go, remonte mem_limit de codelab-dev")
+        print("d'agent a la fois. Si la machine a plus de 8 Go, remonte mem_limit de codelab-dev")
         print("dans docker-compose.yml (voir INCIDENTS.md).")
 
 

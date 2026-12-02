@@ -408,7 +408,7 @@ fi
 # Vecu : « VSCode plante sans arret, je ne peux pas utiliser claude code
 # correctement !!! ». Le serveur VS Code, son hote d'extensions, les serveurs
 # de langage et les agents tiennent sous le plafond du conteneur (mem_limit,
-# 1280 Mo) ; Claude Code seul en prend environ 470 (mesure : VmRSS du
+# 2560 Mo) ; Claude Code seul en prend environ 470 (mesure : VmRSS du
 # processus « claude »). Au plafond, le noyau tue un processus -- souvent
 # l'hote d'extensions ou l'agent -- et VS Code se contente de redemarrer.
 #
@@ -433,10 +433,11 @@ fi
 #    memoire s'ecrit dans « docker logs codelab-dev », avec les plus gros
 #    consommateurs, et dans /workspace/.codelab/poste-memoire.json, que lit le
 #    diagnostic du panneau.
-# ESSAYE ET ECARTE : remonter mem_limit. Il est borne au tiers de la machine
-# visee (docker-compose.yml, et un test) pour que le panneau reste joignable
-# quand le poste s'emballe ; sur une machine plus grande, INCIDENTS.md dit
-# comment le remonter.
+# ESSAYE ET ECARTE : remonter mem_limit au-dela du tiers de la machine visee
+# (docker-compose.yml, et un test) -- le panneau doit rester joignable quand
+# le poste s'emballe. Le plafond suit la machine : 1280 Mo pour 4 Go, puis
+# 2560 Mo et 4096 processus pour 8 Go. Sur une machine plus grande,
+# INCIDENTS.md dit comment le remonter.
 regler_vscode_pour_la_memoire() {
     runuser -u "$SSH_USER" -- python3 - "$VSCODE_SERVER_DIR/data/Machine/settings.json" <<'PYVSCODE'
 import json, os, sys

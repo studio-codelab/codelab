@@ -156,7 +156,8 @@ code (le tien, ou celui d'un agent) n'a pas à pouvoir le faire.
   - Sa connexion et ses réglages vivent dans `/workspace/.claude-code` (`0700`) : on se connecte
     une fois, et une mise à jour de l'image ne la perd plus.
   - Il pèse environ 470 Mo à lui seul : avec VS Code, ses serveurs de langage et Codex, le poste
-    approche son plafond de 1 280 Mo. D'où les réglages ci-dessous et le guetteur de mémoire.
+    peut atteindre son plafond (2,5 Go et 4 096 processus). D'où les réglages ci-dessous et le
+    guetteur de mémoire.
 - **VS Code allégé** : au démarrage, le poste ajoute aux réglages de la machine
   (`~/.vscode-server/data/Machine/settings.json`) les clés absentes `files.watcherExclude` et
   `search.exclude` (`.claude-code`, `.codex`, `node_modules`, `.venv`, `.dagster-venv`, `vendor`,
@@ -180,7 +181,7 @@ code (le tien, ou celui d'un agent) n'a pas à pouvoir le faire.
 | Pastille rouge clignotante | 5 crashs en 10 minutes : relance automatique suspendue |
 | Build en échec | journal de l'application, dans sa fiche |
 | Fichier non modifiable | `rm /workspace/.codelab/permissions-v1`, puis redémarrer la stack |
-| VS Code ou l'agent redémarrent en boucle | manque de mémoire ou de processus : `codelab memory` (qui a été tué, quand, et ce qui prend la place), `docker logs codelab-dev \| grep memoire`, la sonde « mémoire du poste » du Diagnostic ; fermer ce qui ne sert pas, sinon remonter le plafond (voir [`INCIDENTS.md`](../INCIDENTS.md)) |
+| VS Code ou l'agent redémarrent en boucle, l'agent (Claude Code, Codex) perd sa conversation | manque de mémoire ou de processus : le noyau tue l'hôte d'extensions. `codelab memory` (qui a été tué, quand, et ce qui prend la place), `docker logs codelab-dev \| grep memoire`, la sonde « mémoire du poste » du Diagnostic ; fermer ce qui ne sert pas, sinon remonter le plafond (voir [`INCIDENTS.md`](../INCIDENTS.md)). La conversation n'est pas perdue : `claude --resume` |
 
 ## L'image
 
