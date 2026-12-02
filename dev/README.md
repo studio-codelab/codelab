@@ -156,7 +156,8 @@ code (le tien, ou celui d'un agent) n'a pas à pouvoir le faire.
   - Sa connexion et ses réglages vivent dans `/workspace/.claude-code` (`0700`) : on se connecte
     une fois, et une mise à jour de l'image ne la perd plus.
   - Il pèse environ 470 Mo à lui seul : avec VS Code, ses serveurs de langage et Codex, le poste
-    approche son plafond de 1 280 Mo. D'où les réglages ci-dessous et le guetteur de mémoire.
+    peut atteindre son plafond (2,5 Go et 4 096 processus). D'où les réglages ci-dessous et le
+    guetteur de mémoire.
 - **VS Code allégé** : au démarrage, le poste ajoute aux réglages de la machine
   (`~/.vscode-server/data/Machine/settings.json`) les clés absentes `files.watcherExclude` et
   `search.exclude` (`.claude-code`, `.codex`, `node_modules`, `.venv`, `.dagster-venv`, `vendor`,
