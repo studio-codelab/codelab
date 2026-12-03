@@ -1920,6 +1920,108 @@ def test_le_diagnostic_dit_quand_le_poste_a_manque_de_memoire(tmp_path):
     assert checks.SEVERITE_MAX["mémoire du poste"] == Etat.ALERTE
 
 
+def _alleger_vscode(racine):
+    """Le programme d'alleger_le_serveur_vscode (dev/entrypoint.sh), joue
+    tel quel sur un faux dossier ~/.vscode-server."""
+    import subprocess
+    source = open(os.path.join(_racine_depot(), "dev", "entrypoint.sh"), encoding="utf-8").read()
+    programme = source.split("<<'PYALLEGER'\n")[1].split("\nPYALLEGER\n")[0]
+    return subprocess.run(["python3", "-", str(racine)], input=programme, text=True,
+                          capture_output=True, timeout=60,
+                          env=dict(os.environ, CODELAB_GARDES="2", CODELAB_JOURS="7"))
+
+
+def test_le_serveur_vscode_perd_ses_vieilles_versions_au_demarrage(tmp_path):
+    """Vecu : 3,5 Go dans vscode-server sur un disque plein. Les deux
+    serveurs les plus recemment utilises restent, les autres partent ; seules
+    restent les extensions que le registre de VS Code nomme ; les paquets deja
+    installes et les vieux journaux partent ; les reglages restent."""
+    import time as _time
+    racine = tmp_path / "vscode-server"
+    serveurs = racine / "cli" / "servers"
+    maintenant = _time.time()
+    for i, nom in enumerate(["Stable-vieux", "Stable-moyen", "Stable-recent"]):
+        (serveurs / nom / "server").mkdir(parents=True)
+        (serveurs / nom / "server" / "node").write_bytes(b"x" * 1000)
+        (serveurs / nom / "log.txt").write_text("lance")
+        quand = maintenant - (3 - i) * 86400
+        for chemin in (serveurs / nom / "server", serveurs / nom / "log.txt", serveurs / nom):
+            os.utime(chemin, (quand, quand))
+    # Le plus ancien dossier a servi hier : c'est l'usage qui compte.
+    os.utime(serveurs / "Stable-vieux" / "log.txt", (maintenant, maintenant))
+    (serveurs / "lru.json").write_text("[]")
+    ext = racine / "extensions"
+    for nom in ("anthropic.claude-code-2.0.10-linux-x64", "anthropic.claude-code-2.0.14-linux-x64",
+                "openai.chatgpt-1.0.0", "mtxr.sqltools-0.28.0"):
+        (ext / nom).mkdir(parents=True)
+        (ext / nom / "bin").write_bytes(b"x" * 1000)
+    (ext / "un-dossier-inconnu").mkdir()
+    (ext / "extensions.json").write_text(json.dumps([
+        {"identifier": {"id": "anthropic.claude-code"}, "relativeLocation": "anthropic.claude-code-2.0.14-linux-x64"},
+        {"identifier": {"id": "mtxr.sqltools"}, "relativeLocation": "mtxr.sqltools-0.28.0"}]))
+    (racine / "data" / "CachedExtensionVSIXs").mkdir(parents=True)
+    (racine / "data" / "CachedExtensionVSIXs" / "paquet").write_bytes(b"x" * 1000)
+    vieux_journal = racine / "data" / "logs" / "20260101T000000"
+    vieux_journal.mkdir(parents=True)
+    os.utime(vieux_journal, (maintenant - 30 * 86400,) * 2)
+    (racine / "data" / "logs" / "20991231T000000").mkdir()
+    (racine / "data" / "Machine").mkdir(parents=True)
+    (racine / "data" / "Machine" / "settings.json").write_text("{}")
+    r = _alleger_vscode(racine)
+    assert r.returncode == 0, r.stderr
+    assert sorted(p.name for p in serveurs.iterdir()) == ["Stable-recent", "Stable-vieux", "lru.json"]
+    assert sorted(p.name for p in ext.iterdir()) == [
+        "anthropic.claude-code-2.0.14-linux-x64", "extensions.json", "mtxr.sqltools-0.28.0",
+        "un-dossier-inconnu"]
+    assert not list((racine / "data" / "CachedExtensionVSIXs").iterdir())
+    assert sorted(p.name for p in (racine / "data" / "logs").iterdir()) == ["20991231T000000"]
+    assert (racine / "data" / "Machine" / "settings.json").exists()
+    assert "1 ancien(s) serveur(s), 2 ancienne(s) version(s) d'extension retire(s)" in r.stdout
+    # Sans registre lisible, aucune extension ne part.
+    (ext / "extensions.json").write_text("pas du json")
+    (ext / "openai.chatgpt-1.0.0").mkdir()
+    _alleger_vscode(racine)
+    assert (ext / "openai.chatgpt-1.0.0").exists()
+
+
+def test_l_entrepoint_allege_vscode_avant_sshd_sous_le_compte_des_sessions():
+    """Avant sshd, donc avant tout serveur VS Code ; sous le compte des
+    sessions, jamais en root dans un dossier qu'elles controlent."""
+    source = open(os.path.join(_racine_depot(), "dev", "entrypoint.sh"), encoding="utf-8").read()
+    fonction = source.split("alleger_le_serveur_vscode() {")[1].split("\n}\n")[0]
+    assert 'runuser -u "$SSH_USER" --' in fonction
+    assert source.index("alleger_le_serveur_vscode || true") < source.index('exec "$@"')
+    assert source.index("alleger_le_serveur_vscode || true") < source.index("installer_les_extensions || true")
+
+
+def test_dagster_ne_garde_que_trente_jours_de_runs():
+    """Vecu : la base « dagster » pesait 503 Mo. Le diagnostic tourne toutes
+    les heures et Dagster gardait chaque run pour toujours. Chaque semaine,
+    les runs TERMINES de plus de 30 jours partent par l'API de Dagster
+    (jamais le run en cours, jamais un run en file) ; une grosse purge est
+    suivie d'un VACUUM FULL, qui rend la place au disque. Verifie aussi en
+    vrai, sur Dagster 1.13.7 et Postgres (voir la PR)."""
+    src = _definitions_diagnostic()
+    assert "JOURS_DE_RUNS = 30" in src
+    op = src.split("def purger_les_vieux_runs(")[1].split("\n\n\n")[0]
+    assert "RunsFilter(created_before=limite, statuses=RUNS_TERMINES)" in op
+    assert "if r.dagster_run.run_id != context.run_id" in op
+    assert "instance.delete_run(run_id)" in op
+    assert "for _ in range(200):" in op, "une borne : jamais de boucle sans fin"
+    assert "if effaces >= COMPACTER_DES" in op
+    termines = src.split("RUNS_TERMINES = [")[1].split("]")[0]
+    assert "STARTED" not in termines and "QUEUED" not in termines
+    compacter = src.split("def compacter_la_base_dagster(")[1].split("\n\n\n")[0]
+    assert 'cur.execute("VACUUM FULL")' in compacter and "cx.autocommit = True" in compacter
+    assert "%" not in compacter.split("cur.execute")[1].split("\n")[0], "rien d'interpole dans le SQL"
+    # Planifie, actif des le chargement, et declare.
+    planning = src.split("menage_chaque_semaine = ScheduleDefinition(")[1].split(")\n")[0]
+    assert 'cron_schedule="41 4 * * 0"' in planning
+    assert "default_status=DefaultScheduleStatus.RUNNING" in planning
+    defs = src.split("defs = Definitions(")[1]
+    assert "job_menage" in defs and "menage_chaque_semaine" in defs
+
+
 # ------------------- isolation des dependances des projets Dagster -------------------
 
 

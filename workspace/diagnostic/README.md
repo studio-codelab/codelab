@@ -106,6 +106,7 @@ pas faire tomber un run.
 |---|---|---|
 | `diagnostic_codelab` (job `diagnostic_periodique`) | toutes les heures, à la minute 7 | les sondes, et un battement en base |
 | `audit_dependances` (job `audit_dependances_hebdomadaire`) | le lundi à 6 h 23 | versions figées des projets confrontées à OSV ; une vulnérabilité, ou OSV injoignable, fait échouer le run |
+| `menage_de_l_historique` (planning `menage_de_l_historique_chaque_semaine`) | le dimanche à 4 h 41 | efface les runs terminés de plus de 30 jours, par l'API de Dagster ; après plus de 1 000 runs effacés, compacte la base (`VACUUM FULL`) pour rendre la place au disque |
 | `alerte_mail_echec` | à chaque run en échec, tous projets confondus | envoie un mail |
 
 Le capteur lit le serveur d'envoi dans le bloc `codelab-alertes` de `credentials.env`. Les

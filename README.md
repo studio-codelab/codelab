@@ -102,8 +102,10 @@ même fichier sans commentaires ; colle-le en remplaçant **tout** le contenu de
 
 **Mettre à jour** : *Paramètres > Compte* montre la version installée, un lien vers ses nouveautés
 sur GitHub et les commandes à copier. En bref :
-`docker compose pull && docker compose up -d` (si `pull` saute des images, tire-les une à une avec
-`docker pull`). Le nom du projet Compose est fixé à
+`docker compose pull && docker compose up -d --force-recreate && docker image prune -f` (si `pull`
+saute des images, tire-les une à une avec `docker pull`). Le ménage vient en dernier : il retire les
+images de la version d'avant, qui sinon s'empilent de plusieurs Go à chaque mise à jour. Le nom du
+projet Compose est fixé à
 `codelab`. Si une installation existe sous un autre nom, fais `docker compose down` avant.
 
 **Déplacer le dossier des projets** : son chemin sur la machine est écrit une seule fois, en tête

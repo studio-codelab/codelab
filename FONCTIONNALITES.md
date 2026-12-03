@@ -649,7 +649,19 @@ Détails : [`postgres/README.md`](postgres/README.md).
 - **La dernière seule**, pour ne pas encombrer le disque. L'ancienne ne part qu'une fois la nouvelle
   écrite et relue : il en reste toujours une valide. Copie-la ailleurs pour remonter plus loin.
 - **Chaque archive est relue** avant d'être gardée.
-- **Restauration d'essai** quotidienne de chaque base dans une base jetable.
+- **Restauration d'essai** quotidienne de chaque base dans une base jetable, supprimée aussitôt et
+  aussi au démarrage de Postgres (un essai interrompu ne laisse plus de copie). Une base n'est
+  essayée que s'il reste sa taille plus 512 Mo de libre ; sinon l'essai est sauté, et le Diagnostic
+  le dit. La première sauvegarde part dès que Postgres répond, et non 24 h après chaque démarrage.
+- **CodeLab fait de la place tout seul** :
+
+  | Quoi | Quand | Ce qui part |
+  |---|---|---|
+  | Serveur VS Code (`vscode-server`) | au démarrage du poste | les serveurs au-delà des deux plus récents, les versions d'extension que VS Code n'utilise plus, les paquets déjà installés, les journaux de plus de 7 jours |
+  | Historique de Dagster | le dimanche | les runs terminés de plus de 30 jours ; la première fois, la base est compactée |
+  | Journaux des applications | toutes les 10 s, application en marche | au-delà de 2 Mo, la fin passe dans `.log.1`, le journal repart de zéro |
+  | Caches de build (npm, pip) | une fois par jour, jamais pendant un build | ceux d'une application qui dépassent 256 Mo |
+  | Images Docker | à chaque mise à jour (commandes de *Paramètres > Compte*) | celles de la version d'avant, après la recréation des conteneurs |
 - **Procédures de restauration** écrites, commandes comprises.
 - **Toutes les données vivent hors des conteneurs**, dans `/DATA/AppData/codelab/` : elles survivent
   aux mises à jour.
@@ -732,7 +744,8 @@ Détails : [`README.md`](README.md).
   reconstruction hebdomadaire.
 - **Version installée** (*Paramètres > Compte*, administrateur) : le commit de l'image et sa date, un
   lien vers les nouveautés depuis cette version sur GitHub, et les commandes de mise à jour à copier
-  d'un clic. **Le panneau ne contacte jamais GitHub** de lui-même (aucun appel sortant) : le lien
+  d'un clic. Elles finissent par `docker image prune -f`, une fois les conteneurs recréés : les
+  images de la version d'avant ne s'empilent plus sur le disque. **Le panneau ne contacte jamais GitHub** de lui-même (aucun appel sortant) : le lien
   s'ouvre dans le navigateur, si on le choisit. Il ne se met pas non plus à jour tout seul.
 - **Squelette de `/workspace`** déposé au premier démarrage. Ses fichiers non modifiés sont mis à jour
   automatiquement.

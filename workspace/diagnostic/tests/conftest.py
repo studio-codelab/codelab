@@ -2385,6 +2385,14 @@ def asset_diagnostic(monkeypatch):
     faux.Failure = type("Failure", (Exception,), {})
     faux.asset = _decorateur
     faux.run_failure_sensor = _decorateur
+    # Le menage de l'historique (job, op, filtre des runs) : leur vrai
+    # comportement se verifie sur Dagster lui-meme, pas ici.
+    faux.op = _decorateur
+    faux.job = _decorateur
+    faux.OpExecutionContext = object
+    faux.RunsFilter = lambda **kw: kw
+    faux.DagsterRunStatus = type("DagsterRunStatus", (), {
+        "SUCCESS": "SUCCESS", "FAILURE": "FAILURE", "CANCELED": "CANCELED"})
     monkeypatch.setitem(sys.modules, "dagster", faux)
 
     chemin = os.path.join(DOSSIER_DIAGNOSTIC, "definitions.py")
