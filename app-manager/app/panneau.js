@@ -5449,10 +5449,20 @@ async function cjChanger(sel){
 }
 
 /* ---------------- la version de CodeLab ---------------- */
+/* LE MENAGE EN DERNIER, ET SEULEMENT LUI. Chaque mise a jour laissait sur le
+   disque les images de la version d'avant (sans nom, « <none> ») : plusieurs
+   Go a chaque fois. Vecu : « no space left on device » en pleine mise a jour.
+   « docker image prune -f » ne retire que ces images sans nom qu'aucun
+   conteneur n'utilise -- donc apres la recreation des conteneurs, jamais
+   avant.
+   ESSAYE ET ECARTE : « prune -a », qui retire aussi les images neuves tant
+   qu'aucun conteneur ne les utilise : lance trop tot, il defaisait la mise a
+   jour (vecu). */
 const COMMANDES_MAJ = `for i in app-manager dev postgres redis mailpit dagster dagster-proxy; do
   docker pull ghcr.io/studio-codelab/codelab-$i:latest
 done
-docker compose up -d --force-recreate`;
+docker compose up -d --force-recreate
+docker image prune -f`;
 /* Distincte de dateCourte (02-hub.js) : les modules partagent une portee,
    et une seconde declaration du meme nom remplacait l'autre en silence. */
 function dateDeVersion(iso){

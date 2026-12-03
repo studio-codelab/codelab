@@ -80,8 +80,13 @@ Toutes dans `/DATA/AppData/codelab/sauvegardes` :
 - **Relecture** : chaque fichier est relu avant d'être gardé (`pg_restore --list`, ou relecture
   complète de l'archive). Un fichier tronqué est écarté, et l'ancienne sauvegarde reste.
 - **Restauration d'essai** : la dernière sauvegarde de chaque base est restaurée dans une base
-  jetable, puis on vérifie que chaque table annoncée existe. Une restauration ratée met le
-  diagnostic au rouge.
+  jetable (`codelab_essai_restauration`), puis on vérifie que chaque table annoncée existe. Une
+  restauration ratée met le diagnostic au rouge. La base jetable est supprimée après chaque essai
+  et au démarrage du conteneur : un essai interrompu n'en laisse pas de copie. Une base n'est
+  essayée que s'il reste sa taille plus 512 Mo de libre (`MARGE_ESSAI_KO`) ; sinon l'essai est
+  sauté et le verdict le dit, au lieu de remplir le disque et d'arrêter Postgres.
+- **Premier tour** : la boucle attend que Postgres réponde (dix minutes au plus) ; la première
+  sauvegarde part au démarrage, et non 24 h plus tard.
 - **Fraîcheur** : le diagnostic passe en alerte à 26 h sans nouvelle sauvegarde, en erreur à 72 h.
 - **Pourquoi deux services** : `pg_dump` doit avoir la version exacte du serveur, et seul ce
   conteneur l'a.

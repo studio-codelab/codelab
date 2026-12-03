@@ -5360,6 +5360,67 @@ def test_la_sauvegarde_est_restauree_a_l_essai():
     assert "AND datname <> '$BASE_ESSAI'" in source
 
 
+def _essai_de_restauration(pg, tmp_path, script):
+    """Les fonctions de la restauration d'essai (postgres/entrypoint.sh),
+    jouees telles quelles contre un vrai Postgres ephemere."""
+    import subprocess
+    source = _entrypoint_postgres()
+    bloc = source[source.index('VERIFICATION="$SAUVEGARDES_DIR/verification-restauration.txt"'):
+                  source.index("sauvegardes_periodiques() {")]
+    env = dict(os.environ, PGHOST=pg["socket"], PGPORT=str(pg["port"]), POSTGRES_USER="codelab",
+               CODELAB_INSTANCE_DB="dagster", SAUVEGARDES_DIR=str(tmp_path / "sauvegardes"),
+               PGDATA=str(tmp_path))
+    env.pop("PGPASSWORD", None)
+    return subprocess.run(["sh", "-c", bloc + "\n" + script], env=env, capture_output=True,
+                          text=True, timeout=120)
+
+
+def test_la_base_d_essai_ne_reste_jamais_et_attend_la_place(pg_reel, tmp_path):
+    """Vecu : 381 Mo de « codelab_essai_restauration » sur un disque plein --
+    un essai interrompu laissait une copie de la base qu'il restaurait. Elle
+    est supprimee a chaque fin d'essai ET au demarrage ; et une base n'est
+    essayee que s'il reste sa taille plus une marge, sinon l'essai le dit."""
+    import subprocess
+    pg = pg_reel
+    (tmp_path / "sauvegardes").mkdir()
+    pg["psql"]("-c", "CREATE DATABASE projet", base="dagster")
+    pg["psql"]("-c", "CREATE TABLE notes (id int); INSERT INTO notes VALUES (1)", base="projet")
+    dump = tmp_path / "sauvegardes" / "base-projet-20990101-000000.dump"
+    subprocess.run(["pg_dump", "-Fc", "-U", "codelab", "-h", pg["socket"], "-p", str(pg["port"]),
+                    "-f", str(dump), "projet"], check=True, timeout=60)
+    bases = lambda: pg["psql"]("-c", "SELECT datname FROM pg_database").stdout.split()
+    verdict = tmp_path / "sauvegardes" / "verification-restauration.txt"
+    # Un essai complet : restauree, verifiee, puis supprimee.
+    r = _essai_de_restauration(pg, tmp_path, 'verifier_restaurations "projet"')
+    assert r.returncode == 0, r.stderr
+    assert " OK 1 base(s) restauree(s) sans erreur" in verdict.read_text()
+    assert "codelab_essai_restauration" not in bases()
+    # Ce qu'un essai interrompu a laisse disparait.
+    pg["psql"]("-c", "CREATE DATABASE codelab_essai_restauration")
+    _essai_de_restauration(pg, tmp_path, "supprimer_la_base_d_essai")
+    assert "codelab_essai_restauration" not in bases()
+    # Pas la place : l'essai est saute, et le verdict le dit.
+    r = _essai_de_restauration(pg, tmp_path, 'MARGE_ESSAI_KO=999999999999\nverifier_restaurations "projet"')
+    assert "essai saute faute de place pour : projet" in verdict.read_text()
+    assert "codelab_essai_restauration" not in bases()
+    # La taille se lit par une variable de psql, jamais collee dans la requete.
+    r = _essai_de_restauration(pg, tmp_path, "taille_de_la_base_ko \"x'); DROP DATABASE projet; --\"")
+    assert "projet" in bases()
+
+
+def test_la_premiere_sauvegarde_attend_postgres_au_lieu_de_24_heures():
+    """La boucle des sauvegardes part avant Postgres : son premier pg_isready
+    echouait toujours, et le premier tour attendait 24 h -- un conteneur
+    redemarre chaque jour ne se sauvegardait jamais. Elle attend maintenant
+    que le serveur reponde (dix minutes au plus), puis retire la base d'essai
+    qu'un essai interrompu aurait laissee."""
+    source = _entrypoint_postgres()
+    debut = source.split("sauvegardes_periodiques() {")[1].split("  while :; do")[0]
+    assert "for _ in $(seq 1 120); do" in debut
+    assert 'pg_isready -q -U "$POSTGRES_USER" 2>/dev/null && break' in debut
+    assert "supprimer_la_base_d_essai" in debut
+
+
 
 
 def test_le_diagnostic_rougit_si_la_restauration_d_essai_rate(tmp_path):
@@ -10629,6 +10690,109 @@ def test_l_application_travaille_quand_meme_chez_elle(tmp_path, monkeypatch):
     assert app.ensure_child_home("alpha") == maison
 
 
+# ---------- la place que prend CodeLab : caches et journaux ----------
+#
+# Vecu : « no space left on device ». 774 Mo de caches de build dans
+# app-manager/home, et des journaux qui ne tournaient qu'au demarrage.
+
+def _ecrire(chemin, octets):
+    chemin.parent.mkdir(parents=True, exist_ok=True)
+    chemin.write_bytes(b"x" * octets)
+
+
+def test_les_caches_de_build_trop_gros_se_vident_et_rien_d_autre(tmp_path, monkeypatch):
+    """Au-dela du plafond, les caches npm et pip d'un dossier personnel se
+    vident ; .npm/_npx (ce que « npx » execute) et .cache/ms-playwright (des
+    navigateurs utilises en marche) restent, comme le reste du dossier."""
+    monkeypatch.setattr(app, "CHILD_HOME", str(tmp_path / "home"))
+    monkeypatch.setattr(app, "CACHES_PLAFOND_OCTETS", 1000)
+    gros = tmp_path / "home" / "10001"
+    _ecrire(gros / ".npm" / "_cacache" / "content-v2" / "a", 800)
+    _ecrire(gros / ".cache" / "pip" / "http" / "b", 800)
+    _ecrire(gros / ".npm" / "_npx" / "c", 800)
+    _ecrire(gros / ".cache" / "ms-playwright" / "d", 800)
+    _ecrire(gros / "donnees.db", 800)
+    petit = tmp_path / "home" / "10002"
+    _ecrire(petit / ".npm" / "_cacache" / "e", 100)
+    liberes = app.vider_les_caches_de_build()
+    assert liberes == {"10001": 1600}
+    assert not (gros / ".npm" / "_cacache").exists() and not (gros / ".cache" / "pip").exists()
+    for reste in (".npm/_npx/c", ".cache/ms-playwright/d", "donnees.db"):
+        assert (gros / reste).exists(), reste
+    assert (petit / ".npm" / "_cacache" / "e").exists(), "sous le plafond, le cache reste"
+
+
+def test_le_menage_des_caches_ne_suit_aucun_lien(tmp_path, monkeypatch):
+    """Le panneau efface en root dans un dossier qui appartient a
+    l'application. Un lien pose a la place de .cache ou de .npm (vers le
+    projet d'une voisine, vers les secrets) ne doit jamais etre suivi."""
+    monkeypatch.setattr(app, "CHILD_HOME", str(tmp_path / "home"))
+    monkeypatch.setattr(app, "CACHES_PLAFOND_OCTETS", 10)
+    victime = tmp_path / "voisine"
+    _ecrire(victime / "pip" / "precieux", 5000)
+    _ecrire(victime / "_cacache" / "precieux", 5000)
+    maison = tmp_path / "home" / "10003"
+    maison.mkdir(parents=True)
+    (maison / ".cache").symlink_to(victime)
+    (maison / ".npm").symlink_to(victime)
+    autre = tmp_path / "home" / "10004"
+    (autre / ".npm").mkdir(parents=True)
+    (autre / ".npm" / "_cacache").symlink_to(victime / "_cacache")
+    assert app.vider_les_caches_de_build() == {}
+    assert (victime / "pip" / "precieux").exists() and (victime / "_cacache" / "precieux").exists()
+    source = _page_panneau("app.py")
+    bloc = source.split("def vider_les_caches_de_build():")[1].split("\ndef ")[0]
+    assert "shutil.rmtree(nom, dir_fd=parent" in bloc and "os.O_NOFOLLOW" in bloc
+
+
+def test_le_menage_des_caches_attend_la_fin_des_builds(tmp_path, monkeypatch):
+    """Un build lit son cache : pendant qu'il tourne, la passe attend ; elle
+    se fait une fois par jour, la premiere apres le demarrage du panneau."""
+    monkeypatch.setattr(app, "CHILD_HOME", str(tmp_path / "home"))
+    monkeypatch.setattr(app, "CACHES_PLAFOND_OCTETS", 10)
+    maison = tmp_path / "home" / str(app.uid_application("site"))
+    _ecrire(maison / ".cache" / "pip" / "a", 100)
+    app._builds_en_cours.add("site")
+    try:
+        assert app.vider_les_caches_de_build() == {}
+        monkeypatch.setattr(app, "_caches", {"dernier": 0.0, "en_cours": False})
+        app.caches_tick(maintenant=10 ** 9)
+        assert app._caches["dernier"] == 0.0, "pas de passe pendant un build"
+    finally:
+        app._builds_en_cours.discard("site")
+    assert (maison / ".cache" / "pip" / "a").exists()
+    app._caches.update(dernier=10 ** 9 - 10, en_cours=False)
+    app.caches_tick(maintenant=10 ** 9)
+    assert app._caches["dernier"] == 10 ** 9 - 10, "une passe par jour, pas plus"
+    source = _page_panneau("app.py")
+    assert "caches_tick()" in source.split("def start_monitor_thread():")[1].split("\ndef ")[0]
+
+
+def test_le_journal_d_une_application_en_marche_tourne_sans_la_couper(tmp_path, monkeypatch):
+    """La rotation ne se faisait qu'au demarrage : une application bavarde qui
+    tourne des semaines faisait grossir son journal sans limite. En marche, la
+    fin du journal passe dans le .1 et le fichier se vide sur place --
+    l'application, qui ecrit en ajout dans le fichier ouvert par le panneau,
+    reprend au debut sans etre relancee."""
+    monkeypatch.setattr(app, "LOG_DIR", str(tmp_path))
+    monkeypatch.setattr(app, "MAX_LOG_BYTES", 100)
+    journal = tmp_path / "site.log"
+    with open(journal, "ab", buffering=0) as ecrit:         # le descripteur de l'application
+        ecrit.write(b"a" * 150 + b"FIN")
+        assert app.tourner_le_journal_en_marche("site") is True
+        assert (tmp_path / "site.log.1").read_bytes() == (b"a" * 150 + b"FIN")[-100:]
+        assert journal.stat().st_size == 0
+        ecrit.write(b"nouvelle ligne\n")
+    assert journal.read_bytes() == b"nouvelle ligne\n"
+    assert app.tourner_le_journal_en_marche("site") is False, "sous le plafond, rien"
+    source = _page_panneau("app.py")
+    tour = source.split("def monitor_tick():")[1].split("\ndef ")[0]
+    assert "tourner_le_journal_en_marche(name)" in tour
+    # Le flux en direct repart au debut d'un journal qui a rapetisse.
+    flux = source.split("def api_logs_stream(n):")[1].split("\ndef ")[0]
+    assert "if os.path.getsize(f) < pos:" in flux and "pos = 0" in flux
+
+
 # ---------- 25. une origine a part pour les applications ----------
 #
 # Tant que les applications etaient servies sous le port du panneau, elles
@@ -15101,6 +15265,17 @@ def test_les_parametres_montrent_la_version_et_comment_mettre_a_jour():
     assert "/compare/${esc(d.sha)}...main" in peint
     assert "COMMANDES_MAJ" in peint and "ver-copier" in peint
     assert "if(estAdmin) chargerVersion();" in page and "if(estAdmin) chargerCategories();" in page
+
+
+def test_la_mise_a_jour_fait_le_menage_des_images_en_dernier():
+    """Vecu : « no space left on device » en pleine mise a jour : chaque
+    version laissait ses images sans nom, plusieurs Go a chaque fois. Le
+    menage vient APRES la recreation des conteneurs, et sans « -a », qui
+    retirerait les images neuves pas encore utilisees."""
+    page = _page_panneau("dashboard.html")
+    commandes = page.split("const COMMANDES_MAJ = `")[1].split("`;")[0].strip().splitlines()
+    assert commandes[-2:] == ["docker compose up -d --force-recreate", "docker image prune -f"]
+    assert "prune -a" not in "\n".join(commandes)
 
 
 # ===========================================================================

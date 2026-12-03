@@ -163,6 +163,11 @@ code (le tien, ou celui d'un agent) n'a pas à pouvoir le faire.
   `search.exclude` (`.claude-code`, `.codex`, `node_modules`, `.venv`, `.dagster-venv`, `vendor`,
   `__pycache__`) et `typescript.tsserver.maxTsServerMemory` (768). Une clé déjà posée, ou un fichier
   à commentaires, n'est jamais touché.
+- **VS Code sans ses vieilles versions** : au démarrage, avant `sshd`, sous le compte des sessions,
+  le poste retire de `~/.vscode-server` les serveurs au-delà des deux plus récemment utilisés, les
+  versions d'extension que le registre de VS Code (`extensions/extensions.json`) ne nomme plus, les
+  paquets déjà installés (`data/CachedExtensionVSIXs`) et les journaux de plus de 7 jours. Sans
+  registre lisible, aucune extension ne part ; les réglages restent. Vécu : 3,5 Go.
 - **La mémoire, guettée** : `codelab memory --guetter` tourne sous le compte des sessions. Chaque
   processus tué faute de mémoire (compteur `oom_kill` du cgroup) ou création refusée au plafond de
   processus s'écrit dans `docker logs codelab-dev`, avec les trois plus gros consommateurs, et dans

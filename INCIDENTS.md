@@ -138,13 +138,34 @@ démarre plus. Le **Diagnostic** surveille l'espace et prévient avant.
    docker system df
    ```
 
+   Pour la taille de chaque base :
+
+   ```bash
+   docker exec codelab-postgres psql -U codelab -d dagster -c "SELECT datname, pg_size_pretty(pg_database_size(datname)) FROM pg_database ORDER BY pg_database_size(datname) DESC"
+   ```
+
 2. **Ce qui se libère sans risque** :
-   - les images Docker inutilisées : `docker image prune` (seulement celles qu'aucun conteneur
-     n'utilise) ;
+   - les images Docker de la version d'avant : `docker image prune`, **une fois les conteneurs
+     recréés** (`docker compose up -d --force-recreate`). Pas `prune -a` avant : il retirerait aussi
+     les images neuves qu'aucun conteneur n'utilise encore, et défairait la mise à jour ;
+   - le serveur VS Code : `docker stop codelab-dev`, puis
+     `sudo find /DATA/AppData/codelab/vscode-server -mindepth 1 -delete`, puis
+     `docker start codelab-dev`. VS Code se réinstalle à la connexion suivante ; réinstalle Claude
+     Code et Codex côté serveur (« Install in SSH ») ;
+   - les caches de build des applications :
+     `sudo rm -rf /DATA/AppData/codelab/app-manager/home/*/.npm /DATA/AppData/codelab/app-manager/home/*/.cache` ;
+   - une base `codelab_essai_restauration` restée là (un essai interrompu) :
+     `docker exec codelab-postgres psql -U codelab -d dagster -c "DROP DATABASE IF EXISTS codelab_essai_restauration"`
+     (« is being accessed by other users » : un essai tourne, réessaie dans quelques minutes) ;
+   - l'historique de Dagster : dans Dagster, lance le job `menage_de_l_historique` sans attendre
+     dimanche ;
    - les dépendances et builds d'un projet (`node_modules`, `.venv`, `dist`), qui se reconstruisent
      au prochain Build ;
-   - les vieilles sauvegardes, **une fois copiées ailleurs** : le panneau en garde 7 de l'état, 4 du
-     code, et Postgres les siennes.
+   - les vieilles sauvegardes, **une fois copiées ailleurs** : le panneau et Postgres n'en gardent que
+     la dernière.
+
+   CodeLab fait la plupart de ce ménage tout seul (voir FONCTIONNALITES.md § 8) : ces commandes
+   servent quand le disque est déjà plein.
 3. **Ce qu'il ne faut pas effacer** : `config/` (les secrets), `app-manager/codelab.db`, `postgres/`.
    Pour gagner de la place sur la base de données, passe par Postgres, jamais par ses fichiers.
 4. **Relance** ce qui s'était arrêté : `docker compose up -d`.

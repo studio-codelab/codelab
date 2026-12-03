@@ -295,6 +295,116 @@ if [ -d "$VSCODE_SERVER_DIR" ]; then
     fi
 fi
 
+# ------------------ le serveur VS Code, sans ses vieilles versions ------------------
+#
+# Vecu : 3,5 Go dans vscode-server sur un disque plein. A chaque mise a jour
+# de VS Code, Remote-SSH installe un nouveau serveur a cote des anciens ; a
+# chaque mise a jour d'une extension, l'ancienne version reste. Claude Code et
+# Codex embarquent chacun leurs propres programmes (100 a 200 Mo par version)
+# et changent de version presque chaque semaine.
+#
+# Au demarrage du poste -- avant sshd, donc avant tout serveur VS Code --, sous
+# le compte des sessions (runuser) :
+#   - les serveurs (cli/servers/*, et l'ancienne forme bin/*) : les
+#     VSCODE_SERVEURS_GARDES plus recemment utilises restent (deux postes de
+#     travail peuvent avoir deux versions de VS Code), les autres partent. Un
+#     serveur retire se reinstalle a la connexion suivante, en une minute ;
+#   - les extensions : seules restent celles qu'extensions.json, le registre
+#     de VS Code, nomme. Sans registre lisible, ou vide, rien n'est retire ;
+#     un dossier qui n'a pas la forme d'une extension non plus ;
+#   - data/CachedExtensionVSIXs, les paquets deja installes, et les journaux
+#     de session de plus de VSCODE_JOURNAUX_JOURS jours.
+# Aucun lien n'est suivi. Rien d'autre n'est touche : les reglages
+# (data/Machine), l'etat des extensions et leurs donnees restent.
+VSCODE_SERVEURS_GARDES=2
+VSCODE_JOURNAUX_JOURS=7
+alleger_le_serveur_vscode() {
+    runuser -u "$SSH_USER" -- env CODELAB_GARDES="$VSCODE_SERVEURS_GARDES" \
+        CODELAB_JOURS="$VSCODE_JOURNAUX_JOURS" python3 - "$VSCODE_SERVER_DIR" <<'PYALLEGER'
+import json, os, re, shutil, sys, time
+racine = sys.argv[1]
+gardes = int(os.environ.get("CODELAB_GARDES") or 2)
+jours = int(os.environ.get("CODELAB_JOURS") or 7)
+EXTENSION = re.compile(r"^[a-z0-9][a-z0-9-]*\.[a-z0-9][a-z0-9-]*-\d+\.\d+", re.I)
+libere, serveurs, extensions = 0, 0, 0
+
+
+def dossiers(chemin):
+    try:
+        return [e for e in os.scandir(chemin) if e.is_dir(follow_symlinks=False)]
+    except OSError:
+        return []
+
+
+def taille(chemin):
+    total = 0
+    for haut, _, fichiers in os.walk(chemin):
+        for f in fichiers:
+            try:
+                total += os.lstat(os.path.join(haut, f)).st_size
+            except OSError:
+                pass
+    return total
+
+
+def retirer(chemin):
+    global libere
+    libere += taille(chemin)
+    shutil.rmtree(chemin, ignore_errors=True)
+
+
+def recent(entree):
+    """La derniere trace d'usage : le dossier ou l'un de ses fichiers (un
+    serveur ecrit son journal et son pid a chaque lancement)."""
+    dates = [entree.stat(follow_symlinks=False).st_mtime]
+    try:
+        dates += [e.stat(follow_symlinks=False).st_mtime for e in os.scandir(entree.path)]
+    except OSError:
+        pass
+    return max(dates)
+
+
+for parent in (os.path.join(racine, "cli", "servers"), os.path.join(racine, "bin")):
+    for vieux in sorted(dossiers(parent), key=recent, reverse=True)[gardes:]:
+        retirer(vieux.path)
+        serveurs += 1
+
+registre = os.path.join(racine, "extensions", "extensions.json")
+try:
+    with open(registre, encoding="utf-8") as f:
+        connues = {str(e.get("relativeLocation") or "") for e in json.load(f) if isinstance(e, dict)}
+except (OSError, ValueError, TypeError, AttributeError):
+    connues = set()
+connues.discard("")
+if connues:
+    for e in dossiers(os.path.join(racine, "extensions")):
+        if EXTENSION.match(e.name) and e.name not in connues:
+            retirer(e.path)
+            extensions += 1
+
+for e in dossiers(os.path.join(racine, "data", "CachedExtensionVSIXs")):
+    retirer(e.path)
+try:
+    for e in os.scandir(os.path.join(racine, "data", "CachedExtensionVSIXs")):
+        if e.is_file(follow_symlinks=False):
+            libere += e.stat(follow_symlinks=False).st_size
+            os.unlink(e.path)
+except OSError:
+    pass
+limite = time.time() - jours * 86400
+for e in dossiers(os.path.join(racine, "data", "logs")):
+    if e.stat(follow_symlinks=False).st_mtime < limite:
+        retirer(e.path)
+
+if libere:
+    print(f"[codelab-dev] VS Code : {serveurs} ancien(s) serveur(s), {extensions} ancienne(s) "
+          f"version(s) d'extension retire(s), {libere // (1024 * 1024)} Mo liberes.")
+PYALLEGER
+}
+if [ -d "$VSCODE_SERVER_DIR" ]; then
+    alleger_le_serveur_vscode || true
+fi
+
 # ------------------ les extensions VS Code du poste ------------------
 #
 # Des extensions font partie du poste : parcourir les bases, lancer une

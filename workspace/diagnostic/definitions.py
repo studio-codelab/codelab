@@ -11,7 +11,9 @@ Ce fichier contient tout le cote Dagster du projet :
   - le planning qui le declenche toutes les heures ;
   - le capteur alerte_mail_echec, qui envoie un mail a chaque run en echec ;
   - l'asset audit_dependances, qui confronte chaque semaine les dependances
-    des projets a la base de vulnerabilites OSV.
+    des projets a la base de vulnerabilites OSV ;
+  - le job menage_de_l_historique, qui efface chaque semaine les runs de plus
+    de 30 jours (et compacte la base apres une grosse purge).
 
 CE QUI FAIT ECHOUER UN RUN, ET CE QUI NE LE FAIT PAS. Les sondes ne rendent
 plus "oui / non" mais un RANG (checks.Etat) : ECHEC, ALERTE, SANS_OBJET, OK.
@@ -53,12 +55,16 @@ Sans ce bloc, le capteur ne fait rien et le dit dans ses logs : il ne fait
 jamais echouer un run.
 """
 import smtplib
+import os
 import ssl
+from datetime import datetime, timedelta, timezone
 from email.message import EmailMessage
 
-from dagster import (AssetExecutionContext, Definitions, DefaultScheduleStatus,
-                     DefaultSensorStatus, Failure, MetadataValue, RunFailureSensorContext,
-                     ScheduleDefinition, asset, define_asset_job, run_failure_sensor)
+from dagster import (AssetExecutionContext, DagsterRunStatus, Definitions,
+                     DefaultScheduleStatus, DefaultSensorStatus, Failure, MetadataValue,
+                     OpExecutionContext, RunFailureSensorContext, RunsFilter,
+                     ScheduleDefinition, asset, define_asset_job, job, op,
+                     run_failure_sensor)
 
 import checks
 
@@ -448,9 +454,118 @@ audit_chaque_semaine = ScheduleDefinition(
 )
 
 
+# ==========================================================================
+# L'historique de Dagster, borne
+#
+# Vecu : la base « dagster » pesait 503 Mo sur un disque plein. Le diagnostic
+# tourne toutes les heures : environ 8 700 runs par an, chacun avec ses
+# evenements, et Dagster les garde pour toujours -- dagster.yaml ne purge que
+# les ticks des plannings et des capteurs (retention, 7 jours).
+#
+# Chaque semaine, les runs TERMINES de plus de JOURS_DE_RUNS jours sont
+# effaces, evenements compris (instance.delete_run : l'API de Dagster, qui
+# sait quelles tables toucher). Jamais un run en cours ni en file.
+#
+# EFFACER NE REND PAS LA PLACE : Postgres garde les pages liberees pour ses
+# ecritures suivantes. La premiere purge (des mois d'historique) est donc
+# suivie d'un VACUUM FULL de la base, qui la reecrit a sa taille utile. Il
+# verrouille chaque table le temps de la recopier : Dagster attend quelques
+# dizaines de secondes. Seulement au-dela de COMPACTER_DES runs effaces --
+# ensuite, une semaine de runs, et la place liberee sert aux suivants.
+# ESSAYE ET ECARTE : un DELETE en SQL sur les tables de Dagster -- son schema
+# lui appartient et change d'une version a l'autre ; un VACUUM simple -- il
+# ne rend au disque que les pages vides en fin de table, et les runs effaces
+# sont les plus anciens, donc au debut.
+# ==========================================================================
+
+JOURS_DE_RUNS = 30
+COMPACTER_DES = 1000
+RUNS_TERMINES = [DagsterRunStatus.SUCCESS, DagsterRunStatus.FAILURE,
+                 DagsterRunStatus.CANCELED]
+
+
+def compacter_la_base_dagster(context):
+    """VACUUM FULL de la base de Dagster ; rend les Mo liberes, ou None.
+
+    Le compte et le mot de passe sont ceux que Dagster utilise deja
+    (DAGSTER_PG_*, poses par l'entrypoint) ; aucune donnee ne passe dans le
+    texte de la requete.
+    """
+    try:
+        import psycopg2
+    except ImportError:
+        context.log.warning("Compaction sautee : pilote psycopg2 absent.")
+        return None
+    try:
+        cx = psycopg2.connect(host=os.environ["DAGSTER_PG_HOST"],
+                              port=os.environ.get("DAGSTER_PG_PORT", "5432"),
+                              dbname=os.environ["DAGSTER_PG_DB"],
+                              user=os.environ["DAGSTER_PG_USER"],
+                              password=os.environ.get("DAGSTER_PG_PASSWORD", ""),
+                              connect_timeout=10)
+    except (KeyError, psycopg2.Error) as e:
+        context.log.warning(f"Compaction sautee : base injoignable ({type(e).__name__}).")
+        return None
+    try:
+        # VACUUM ne tourne pas dans une transaction.
+        cx.autocommit = True
+        with cx.cursor() as cur:
+            cur.execute("SELECT pg_database_size(current_database())")
+            avant = cur.fetchone()[0]
+            cur.execute("VACUUM FULL")
+            cur.execute("SELECT pg_database_size(current_database())")
+            apres = cur.fetchone()[0]
+    finally:
+        cx.close()
+    return round((avant - apres) / (1024 * 1024))
+
+
+@op(description="Efface les runs termines de plus de 30 jours, et compacte la base "
+                "apres une grosse purge.")
+def purger_les_vieux_runs(context: OpExecutionContext):
+    limite = datetime.now(timezone.utc) - timedelta(days=JOURS_DE_RUNS)
+    instance = context.instance
+    effaces = 0
+    # Borne de securite : 200 lots de 500, cent mille runs. Un lot qui ne
+    # s'efface pas ne fait pas tourner l'op indefiniment.
+    for _ in range(200):
+        lot = [r.dagster_run.run_id for r in instance.get_run_records(
+                   filters=RunsFilter(created_before=limite, statuses=RUNS_TERMINES),
+                   limit=500)
+               if r.dagster_run.run_id != context.run_id]
+        if not lot:
+            break
+        for run_id in lot:
+            instance.delete_run(run_id)
+        effaces += len(lot)
+    context.log.info(f"{effaces} run(s) de plus de {JOURS_DE_RUNS} jours efface(s).")
+    liberes = compacter_la_base_dagster(context) if effaces >= COMPACTER_DES else None
+    if liberes is not None:
+        context.log.info(f"Base compactee : {liberes} Mo rendus au disque.")
+    return effaces
+
+
+@job(name="menage_de_l_historique",
+     description="Garde 30 jours de runs dans Dagster (le diagnostic en ajoute 24 par jour).")
+def job_menage():
+    purger_les_vieux_runs()
+
+
+# Le dimanche a 4 h 41 (UTC) : loin de l'heure pile, de la minute 7 du
+# diagnostic et de l'audit du lundi.
+menage_chaque_semaine = ScheduleDefinition(
+    name="menage_de_l_historique_chaque_semaine",
+    job=job_menage,
+    cron_schedule="41 4 * * 0",
+    default_status=DefaultScheduleStatus.RUNNING,
+    description="Le dimanche. Efface les runs de plus de 30 jours ; la premiere fois, "
+                "compacte aussi la base.",
+)
+
+
 defs = Definitions(
     assets=[diagnostic_codelab, audit_dependances],
-    jobs=[job_diagnostic, job_audit],
-    schedules=[diagnostic_toutes_les_heures, audit_chaque_semaine],
+    jobs=[job_diagnostic, job_audit, job_menage],
+    schedules=[diagnostic_toutes_les_heures, audit_chaque_semaine, menage_chaque_semaine],
     sensors=[alerte_mail_echec],
 )

@@ -461,8 +461,20 @@ sauvegarder_une_base() {
 # depuis (Dagster y ecrit en continu), et la comparaison crierait au loup.
 #
 # Le verdict s'ecrit dans VERIFICATION, que le diagnostic lit.
+#
+# LA BASE D'ESSAI NE RESTE JAMAIS. Vecu : 381 Mo de « codelab_essai_restauration »
+# trouves sur un disque plein -- un essai interrompu (conteneur redemarre
+# pendant une mise a jour) laisse une copie de la base qu'il restaurait. Elle
+# est donc supprimee aussi au demarrage (sauvegardes_periodiques), et pas
+# seulement a la fin d'un essai.
+# LA PLACE D'ABORD : restaurer demande autant de place libre que la base. Sur
+# un disque presque plein, l'essai le remplissait, et Postgres s'arrete quand
+# il ne peut plus ecrire son journal -- toutes les applications avec lui.
+# Une base n'est essayee que s'il reste sa taille plus MARGE_ESSAI_KO ; sinon
+# l'essai est saute, et le verdict le dit.
 VERIFICATION="$SAUVEGARDES_DIR/verification-restauration.txt"
 BASE_ESSAI=codelab_essai_restauration
+MARGE_ESSAI_KO=524288        # 512 Mo
 
 tables_de_la_sauvegarde() {
   # Ligne de sommaire : « 215; 1259 16390 TABLE schema nom proprietaire ».
@@ -476,15 +488,38 @@ tables_de_la_base() {
     "SELECT schemaname || '.' || relname FROM pg_stat_user_tables" 2>/dev/null | sort
 }
 
+# La taille d'une base, en Ko (0 si illisible). Le nom passe par une
+# variable de psql (:'nom', citee par psql), jamais colle dans la requete.
+taille_de_la_base_ko() {
+  echo "SELECT pg_database_size(:'nom') / 1024" \
+    | psql -U "$POSTGRES_USER" -d "$CODELAB_INSTANCE_DB" -At -v nom="$1" 2>/dev/null \
+    || echo 0
+}
+
+# La place libre du disque des donnees, en Ko (vide si illisible).
+place_libre_ko() {
+  df -Pk "${PGDATA:-/var/lib/postgresql}" 2>/dev/null | awk 'NR == 2 {print $4}'
+}
+
+supprimer_la_base_d_essai() {
+  psql -U "$POSTGRES_USER" -d "$CODELAB_INSTANCE_DB" -qc \
+    "DROP DATABASE IF EXISTS $BASE_ESSAI" >/dev/null 2>&1
+}
+
 verifier_restaurations() {
   bases="$1"
-  faites=0; echecs=""
+  faites=0; echecs=""; sautees=""
   erreurs_fichier="${TMPDIR:-/tmp}/codelab-restauration.err"
   for db in $bases; do
     fichier=$(ls -1 "$SAUVEGARDES_DIR/base-$db-"*.dump 2>/dev/null | sort -r | head -n 1)
     [ -n "$fichier" ] || continue
-    psql -U "$POSTGRES_USER" -d "$CODELAB_INSTANCE_DB" -qc \
-      "DROP DATABASE IF EXISTS $BASE_ESSAI" >/dev/null 2>&1
+    supprimer_la_base_d_essai
+    taille_ko=$(taille_de_la_base_ko "$db")
+    libre_ko=$(place_libre_ko)
+    if [ -n "$libre_ko" ] && [ "$libre_ko" -lt $(( ${taille_ko:-0} + MARGE_ESSAI_KO )) ]; then
+      sautees="$sautees $db"
+      continue
+    fi
     if ! psql -U "$POSTGRES_USER" -d "$CODELAB_INSTANCE_DB" -qc \
          "CREATE DATABASE $BASE_ESSAI" >/dev/null 2>&1; then
       echecs="$echecs $db(base d'essai impossible a creer)"
@@ -508,15 +543,16 @@ verifier_restaurations() {
     fi
   done
   rm -f "$erreurs_fichier" "$erreurs_fichier.t"
-  psql -U "$POSTGRES_USER" -d "$CODELAB_INSTANCE_DB" -qc \
-    "DROP DATABASE IF EXISTS $BASE_ESSAI" >/dev/null 2>&1
+  supprimer_la_base_d_essai
   quand=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+  sans_place=""
+  [ -z "$sautees" ] || sans_place=" ; essai saute faute de place pour :$sautees"
   if [ -n "$echecs" ]; then
-    echo "$quand ECHEC restauration d'essai ratee pour :$echecs" > "$VERIFICATION"
-    echo "[codelab-postgres] RESTAURATION D'ESSAI RATEE pour :$echecs" >&2
+    echo "$quand ECHEC restauration d'essai ratee pour :$echecs$sans_place" > "$VERIFICATION"
+    echo "[codelab-postgres] RESTAURATION D'ESSAI RATEE pour :$echecs$sans_place" >&2
   else
-    echo "$quand OK $faites base(s) restauree(s) sans erreur" > "$VERIFICATION"
-    echo "[codelab-postgres] restauration d'essai : $faites base(s) sans erreur."
+    echo "$quand OK $faites base(s) restauree(s) sans erreur$sans_place" > "$VERIFICATION"
+    echo "[codelab-postgres] restauration d'essai : $faites base(s) sans erreur$sans_place."
   fi
   chmod 644 "$VERIFICATION" 2>/dev/null || true
 }
@@ -537,9 +573,24 @@ sauvegardes_periodiques() {
   fi
   chmod 700 "$SAUVEGARDES_DIR" 2>/dev/null || true
 
+  # ON ATTEND QUE LE SERVEUR REPONDE AVANT LE PREMIER TOUR. Cette boucle part
+  # avant Postgres (exec docker-entrypoint.sh, plus bas) : le premier
+  # pg_isready echouait toujours, et le premier tour attendait 24 h. Un
+  # conteneur redemarre plus souvent que cela (chaque mise a jour) ne se
+  # sauvegardait donc jamais, alors que le diagnostic annonce qu'« au premier
+  # demarrage, la premiere sauvegarde arrive tout de suite ». Dix minutes au
+  # plus : un serveur qui ne repond toujours pas laisse le tour a la suite.
+  for _ in $(seq 1 120); do
+    pg_isready -q -U "$POSTGRES_USER" 2>/dev/null && break
+    sleep 5
+  done
+  # Ce qu'un essai interrompu a laisse (voir « la base d'essai ne reste
+  # jamais »).
+  if pg_isready -q -U "$POSTGRES_USER" 2>/dev/null; then
+    supprimer_la_base_d_essai
+  fi
+
   while :; do
-    # On attend que le serveur reponde avant le premier tour : au demarrage
-    # de la stack, il ne repond pas encore.
     if pg_isready -q -U "$POSTGRES_USER" 2>/dev/null; then
       # -d "$CODELAB_INSTANCE_DB" et non -d postgres : la base de
       # maintenance est justement SUPPRIMEE par drop_maintenance_db plus
