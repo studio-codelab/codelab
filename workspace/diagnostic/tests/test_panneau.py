@@ -2503,15 +2503,9 @@ def test_codelab_video_pose_le_scenario_puis_tourne_d_un_seul_geste(tmp_path):
     a la demande. Le premier lancement s'arretait sur un scenario a remplir :
     il le pose desormais (un tour automatique, rien a completer), PUIS
     tourne dans la foulee. Un scenario existant n'est jamais reecrit."""
-    faux = tmp_path / "faux-node"
-    faux.mkdir()
-    trace = tmp_path / "appels.txt"
-    (faux / "node").write_text('#!/bin/sh\necho "$@" >> "' + str(trace) + '"\n')
-    (faux / "node").chmod(0o755)
-    outils = os.path.join(_racine_depot(), "dev")
     (tmp_path / "ws" / "mon-site").mkdir(parents=True)
-    env = {"CODELAB_VIDEO_OUTILS": outils, "PATH": f"{faux}{os.pathsep}{os.environ['PATH']}"}
-    r, espace = _lancer_codelab(tmp_path, ["video", "mon-site"], env)
+    r, trace = _tournage_avec_faux_outils(tmp_path, "mon-site")
+    espace = tmp_path / "ws"
     assert r.returncode == 0, r.stderr
     scenario = (espace / "mon-site" / "video" / "scenario.mjs").read_text(encoding="utf-8")
     assert "__" not in scenario
@@ -2521,13 +2515,13 @@ def test_codelab_video_pose_le_scenario_puis_tourne_d_un_seul_geste(tmp_path):
     assert 'accroche: ""' in scenario and "await visiter()" in scenario
     assert "Décris ici" not in scenario
     # Et le tournage part aussitot, sur ce projet.
-    appels = trace.read_text().splitlines()
+    appels = [l for l in trace.splitlines() if l.startswith("tourne ")]
     assert len(appels) == 1 and appels[0].endswith(f"fabriquer.mjs {espace / 'mon-site'}"), appels
     # Relancee, la commande ne l'ecrase pas : elle tourne.
     (espace / "mon-site" / "video" / "scenario.mjs").write_text("// a moi\n")
-    _lancer_codelab(tmp_path, ["video", "mon-site"], env)
+    r, trace = _tournage_avec_faux_outils(tmp_path, "mon-site")
     assert (espace / "mon-site" / "video" / "scenario.mjs").read_text() == "// a moi\n"
-    assert len(trace.read_text().splitlines()) == 2
+    assert len([l for l in trace.splitlines() if l.startswith("tourne ")]) == 2
 
 
 
@@ -2667,27 +2661,229 @@ def test_codelab_video_dit_que_l_application_ne_repond_pas(tmp_path):
 
 
 
-def test_codelab_video_trouve_le_chromium_de_l_image_depuis_une_session_ssh(tmp_path):
-    """Vecu : « Executable doesn't exist at ~/.cache/ms-playwright/... ».
-    L'ENV du Dockerfile n'atteint pas une session SSH : l'outil pose lui-meme
-    le dossier des navigateurs de l'image."""
-    faux = tmp_path / "faux-node"
-    faux.mkdir()
-    trace = tmp_path / "env.txt"
-    (faux / "node").write_text('#!/bin/sh\necho "$PLAYWRIGHT_BROWSERS_PATH" > "' + str(trace) + '"\n')
-    (faux / "node").chmod(0o755)
-    outils = tmp_path / "outils"
-    outils.mkdir()
-    (tmp_path / "ws" / "cave" / "video").mkdir(parents=True)
-    (tmp_path / "ws" / "cave" / "video" / "scenario.mjs").write_text("// scenario\n")
-    env = {"CODELAB_VIDEO_OUTILS": str(outils), "PATH": f"{faux}{os.pathsep}{os.environ['PATH']}"}
-    # Vide comme dans une session SSH (l'environnement de ce test peut en avoir un).
-    r, _ = _lancer_codelab(tmp_path, ["video", "cave"], dict(env, PLAYWRIGHT_BROWSERS_PATH=""))
+# Les outils de la video s'installent au premier tournage (« les outils de la
+# video », dev/codelab). Ces faux outils jouent l'installation telle quelle,
+# sans reseau : node (Playwright, puis le tournage), python3 (venv, et un pip
+# qui pose piper et le ffmpeg d'imageio-ffmpeg) et curl (la voix). Chacun
+# ecrit ce qu'on lui demande dans trace.txt.
+_FAUX_NODE = r"""#!/bin/sh
+case "$1" in
+  */cli.js)
+    echo "installe $* tmp=$TMPDIR" >> "@TRACE@"
+    [ -n "${FAUX_ECHEC_NAVIGATEUR:-}" ] && exit 1
+    mkdir -p "$PLAYWRIGHT_BROWSERS_PATH/chromium_headless_shell-1194/chrome-linux"
+    : > "$PLAYWRIGHT_BROWSERS_PATH/chromium_headless_shell-1194/chrome-linux/headless_shell" ;;
+  *)
+    echo "tourne navigateurs=$PLAYWRIGHT_BROWSERS_PATH voix=$CODELAB_VOIX" \
+         "ffmpeg=$(command -v ffmpeg) piper=$(command -v piper) : $*" >> "@TRACE@" ;;
+esac
+"""
+_FAUX_PYTHON = r"""#!/bin/sh
+case "$1" in
+  -c) echo 3.13 ;;
+  -m) mkdir -p "$3/bin"
+      cat > "$3/bin/pip" <<'FIN'
+#!/bin/sh
+ici=$(cd "$(dirname "$0")/.." && pwd)
+echo "pip $*" >> "@TRACE@"
+b="$ici/lib/python3.13/site-packages/imageio_ffmpeg/binaries"
+mkdir -p "$b"
+printf '#!/bin/sh\nexit 0\n' > "$b/ffmpeg-linux-x86_64-v9.0.2"
+printf '#!/bin/sh\nexit 0\n' > "$ici/bin/piper"
+chmod +x "$b/ffmpeg-linux-x86_64-v9.0.2" "$ici/bin/piper"
+FIN
+      chmod +x "$3/bin/pip" ;;
+esac
+"""
+_FAUX_CURL = r"""#!/bin/sh
+sortie=""; url=""
+while [ "$#" -gt 0 ]; do
+  case "$1" in
+    -o) sortie="$2"; shift 2 ;;
+    --retry) shift 2 ;;
+    -*) shift ;;
+    *) url="$1"; shift ;;
+  esac
+done
+echo "curl $url" >> "@TRACE@"
+[ -n "${FAUX_ECHEC_VOIX:-}" ] && exit 22
+echo voix > "$sortie"
+"""
+
+
+def _tournage_avec_faux_outils(tmp_path, projet="cave", **env_sup):
+    """Lance « codelab video <projet> » avec les faux outils ; le projet
+    « cave » a deja son scenario. Rend le resultat et la trace."""
+    import shutil
+    faux = tmp_path / "faux"
+    if not faux.exists():
+        faux.mkdir()
+        trace = tmp_path / "trace.txt"
+        for nom, texte in (("node", _FAUX_NODE), ("python3", _FAUX_PYTHON), ("curl", _FAUX_CURL)):
+            (faux / nom).write_text(texte.replace("@TRACE@", str(trace)))
+            (faux / nom).chmod(0o755)
+        paquet = tmp_path / "image" / "node_modules" / "playwright"
+        paquet.mkdir(parents=True)
+        (paquet / "package.json").write_text('{\n  "name": "playwright",\n  "version": "1.56.1"\n}\n')
+        shutil.copy(os.path.join(_racine_depot(), "dev", "scenario-modele.mjs"), tmp_path / "image")
+        (tmp_path / "outils-video").mkdir()
+        (tmp_path / "ws" / "cave" / "video").mkdir(parents=True)
+        (tmp_path / "ws" / "cave" / "video" / "scenario.mjs").write_text("// scenario\n")
+    env = {"CODELAB_VIDEO_OUTILS": str(tmp_path / "image"),
+           "CODELAB_VIDEO_LOCAL": str(tmp_path / "outils-video"),
+           "CODELAB_VIDEO_PLACE_KO": "1",
+           "PATH": f"{faux}{os.pathsep}{os.environ['PATH']}"}
+    env.update(env_sup)
+    r, _ = _lancer_codelab(tmp_path, ["video", projet], env)
+    trace = tmp_path / "trace.txt"
+    return r, (trace.read_text() if trace.exists() else "")
+
+
+def _dossier_des_outils(tmp_path):
+    dossiers = [d for d in (tmp_path / "outils-video").iterdir() if d.is_dir()]
+    assert len(dossiers) == 1, dossiers
+    return dossiers[0]
+
+
+def test_le_premier_tournage_installe_les_outils_de_la_video(tmp_path):
+    """Vecu : « no space left on device », et une image du poste de 2,93 Go
+    dont la video prenait pres de la moitie. Chromium, ffmpeg, Piper et sa
+    voix s'installent au premier « codelab video », sous le compte des
+    sessions, puis le tournage les trouve sans rien chercher."""
+    import platform
+    r, trace = _tournage_avec_faux_outils(tmp_path)
     assert r.returncode == 0, r.stdout + r.stderr
-    assert trace.read_text().strip() == f"{outils}/navigateurs"
-    # Un chemin deja pose (le conteneur lui-meme) est respecte.
-    r, _ = _lancer_codelab(tmp_path, ["video", "cave"], dict(env, PLAYWRIGHT_BROWSERS_PATH="/ailleurs"))
-    assert trace.read_text().strip() == "/ailleurs"
+    assert "premier tournage : installation des outils" in r.stdout
+    ici = _dossier_des_outils(tmp_path)
+    # Un dossier par jeu de versions, pour qu'une image nouvelle installe a cote.
+    assert ici.name == f"playwright-1.56.1_piper-1.8.0_ffmpeg-0.8.2_python-3.13_{platform.machine()}"
+    assert (ici / "pret").exists() and not (ici / "tmp").exists()
+    # La coquille sans ecran seulement, et les archives deballees a cote.
+    assert "cli.js install --only-shell chromium" in trace
+    assert f"tmp={ici}/tmp" in trace
+    # Des versions figees, et rien a compiler.
+    assert "piper-tts==1.8.0" in trace and "imageio-ffmpeg==0.8.2" in trace
+    assert "--only-binary :all:" in trace
+    voix = "https://huggingface.co/rhasspy/piper-voices/resolve/main/fr/fr_FR/siwis/medium/"
+    assert f"curl {voix}fr_FR-siwis-medium.onnx\n" in trace
+    assert f"curl {voix}fr_FR-siwis-medium.onnx.json\n" in trace
+    assert (ici / "voix" / "fr_FR-siwis-medium.onnx").read_text() == "voix\n"
+    # Le tournage recoit les chemins de ce qu'il vient d'installer.
+    assert (f"tourne navigateurs={ici}/navigateurs voix={ici}/voix/fr_FR-siwis-medium.onnx "
+            f"ffmpeg={ici}/bin/ffmpeg piper={ici}/bin/piper") in trace
+    # Des executables que seul leur proprietaire peut remplacer.
+    for d in (ici, ici / "bin", ici / "voix"):
+        assert not (d.stat().st_mode & 0o022), oct(d.stat().st_mode)
+    # Le second tournage n'installe rien.
+    r, trace = _tournage_avec_faux_outils(tmp_path)
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert trace.count("cli.js install") == 1 and trace.count("tourne ") == 2
+
+
+def test_le_tournage_prend_ses_navigateurs_et_pas_ceux_de_la_session(tmp_path):
+    """Vecu : « Executable doesn't exist at ~/.cache/ms-playwright/... » --
+    une session SSH ne recoit pas l'environnement du conteneur. Et un
+    PLAYWRIGHT_BROWSERS_PATH pose pour un projet viserait des navigateurs
+    d'une autre version : le tournage prend ceux qu'il a installes."""
+    for chemin in ("", "/ailleurs"):
+        r, trace = _tournage_avec_faux_outils(tmp_path, PLAYWRIGHT_BROWSERS_PATH=chemin)
+        assert r.returncode == 0, r.stdout + r.stderr
+        derniere = [l for l in trace.splitlines() if l.startswith("tourne ")][-1]
+        assert f"navigateurs={_dossier_des_outils(tmp_path)}/navigateurs " in derniere
+
+
+def test_une_autre_version_des_outils_remplace_l_ancienne_sans_suivre_de_lien(tmp_path):
+    """Une image qui change de Playwright, de Piper ou de Python installe a
+    cote, puis l'ancien dossier part : jamais deux versions qui s'empilent.
+    Un lien pose dans le dossier s'efface lui-meme : « rm -rf lien/ »
+    viderait le dossier qu'il vise."""
+    outils = tmp_path / "outils-video"
+    _tournage_avec_faux_outils(tmp_path, FAUX_ECHEC_NAVIGATEUR="1")   # prepare les faux
+    ancien = outils / "playwright-1.50.0_piper-1.7.0_ffmpeg-0.6.0_python-3.12_x86_64"
+    (ancien / "navigateurs").mkdir(parents=True)
+    (ancien / "pret").write_text("")
+    precieux = tmp_path / "precieux"
+    precieux.mkdir()
+    (precieux / "garde.txt").write_text("a garder")
+    (outils / "lien").symlink_to(precieux, target_is_directory=True)
+    r, _ = _tournage_avec_faux_outils(tmp_path)
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert not ancien.exists() and not (outils / "lien").is_symlink()
+    assert (precieux / "garde.txt").read_text() == "a garder"
+    assert (_dossier_des_outils(tmp_path) / "pret").exists()
+
+
+def test_une_installation_des_outils_coupee_ne_laisse_rien_et_se_refait(tmp_path):
+    """Un telechargement qui echoue (pas d'internet, un site en panne) ne
+    laisse ni demi-installation ni tournage lance sur des outils absents ;
+    le tournage suivant refait tout."""
+    r, trace = _tournage_avec_faux_outils(tmp_path, FAUX_ECHEC_VOIX="1")
+    assert r.returncode == 1
+    assert "la voix ne s'est pas telechargee (huggingface.co)" in r.stderr
+    assert "rien n'est garde" in r.stderr
+    assert not [d for d in (tmp_path / "outils-video").iterdir() if d.is_dir()]
+    assert "tourne " not in trace
+    r, trace = _tournage_avec_faux_outils(tmp_path)
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert (_dossier_des_outils(tmp_path) / "pret").exists() and "tourne " in trace
+
+
+def test_les_outils_de_la_video_ne_s_installent_pas_sans_la_place(tmp_path):
+    """Vecu : un disque plein arrete Postgres et le panneau. Sans 1,5 Go
+    libres, rien ne s'installe, et le message dit quoi faire."""
+    r, trace = _tournage_avec_faux_outils(tmp_path, CODELAB_VIDEO_PLACE_KO=str(10 ** 15))
+    assert r.returncode == 1
+    assert "Go libres pour installer les outils de la video" in r.stderr
+    assert "INCIDENTS.md" in r.stderr
+    assert "install" not in trace and "tourne " not in trace
+    assert not [d for d in (tmp_path / "outils-video").iterdir() if d.is_dir()]
+
+
+def test_les_outils_de_la_video_demandent_un_dossier_a_soi(tmp_path):
+    """Le dossier est un volume que Docker cree en root ; l'entrypoint le
+    rend au compte des sessions. S'il manque, le message le dit au lieu
+    d'une erreur d'ecriture sans contexte."""
+    _tournage_avec_faux_outils(tmp_path, FAUX_ECHEC_NAVIGATEUR="1")
+    r, _ = _tournage_avec_faux_outils(tmp_path, CODELAB_VIDEO_LOCAL=str(tmp_path / "absent"))
+    assert r.returncode == 1
+    assert "redemarre codelab-dev" in r.stderr
+
+
+def test_la_duree_d_un_fichier_se_lit_sans_ffprobe(tmp_path):
+    """Le ffmpeg installe au premier tournage (statique, imageio-ffmpeg) vient
+    sans ffprobe : la duree se lit par ffmpeg seul, celle du conteneur, ou
+    en lisant le fichier jusqu'au bout quand elle manque."""
+    import shutil
+    import subprocess
+    source = open(os.path.join(_racine_depot(), "dev", "fabriquer.mjs"), encoding="utf-8").read()
+    for f in ("fabriquer.mjs", "habillage.mjs"):
+        code = open(os.path.join(_racine_depot(), "dev", f), encoding="utf-8").read()
+        assert '"ffprobe"' not in code, f
+    if not (shutil.which("node") and shutil.which("ffmpeg")):
+        pytest.skip("node ou ffmpeg absent")
+    debut = source.index("function enSecondes")
+    fin = source.index("const attendre")
+    script = tmp_path / "duree.mjs"
+    script.write_text('import { spawnSync } from "node:child_process";\n' + source[debut:fin] +
+                      "\nfor (const f of process.argv.slice(2)) console.log(duree(f));\n")
+    wav = tmp_path / "voix.wav"
+    subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-f", "lavfi", "-i",
+                    "sine=duration=2.5", str(wav)], check=True)
+    # Un film ecrit dans un tuyau n'a pas de duree au conteneur (« Duration:
+    # N/A », ou ffprobe repondait N/A, lu 0) : il se lit jusqu'au bout.
+    brut = tmp_path / "film.webm"
+    with open(brut, "wb") as sortie:
+        fait = subprocess.run(["ffmpeg", "-loglevel", "error", "-f", "lavfi", "-i",
+                               "testsrc=duration=1.5:size=160x120:rate=25", "-c:v", "libvpx",
+                               "-f", "webm", "pipe:1"], stdout=sortie)
+    if fait.returncode != 0:
+        pytest.skip("ffmpeg sans libvpx")
+    r = subprocess.run(["node", str(script), str(wav), str(brut)], capture_output=True,
+                       text=True, timeout=60)
+    assert r.returncode == 0, r.stderr
+    secondes = [float(x) for x in r.stdout.split()]
+    assert abs(secondes[0] - 2.5) < 0.05, secondes
+    assert abs(secondes[1] - 1.5) < 0.1, secondes
 
 
 
@@ -2712,11 +2908,29 @@ def test_les_scripts_video_sont_du_javascript_valide():
 
 
 
-def test_l_image_du_poste_a_les_outils_de_la_video():
+def test_l_image_du_poste_prepare_la_video_sans_en_porter_les_outils():
+    """Vecu : une image du poste de 2,93 Go, dont la video prenait pres de la
+    moitie. L'image garde ce qui demande root (les bibliotheques de
+    Chromium, verifiees au build) et Playwright ; Chromium, ffmpeg, Piper et
+    la voix s'installent au premier tournage."""
     dockerfile = open(os.path.join(_racine_depot(), "dev", "Dockerfile"), encoding="utf-8").read()
-    assert "ffmpeg" in dockerfile
-    assert "playwright install --with-deps chromium" in dockerfile
-    assert "piper-tts==" in dockerfile and "fr_FR-siwis-medium.onnx.json" in dockerfile
+    # Les commentaires racontent ce qui a ete ecarte : seules les commandes comptent.
+    code = "\n".join(l for l in dockerfile.splitlines() if not l.lstrip().startswith("#"))
+    for absent in ("--with-deps", "piper-tts", "fr_FR-siwis", "ENV PLAYWRIGHT_BROWSERS_PATH"):
+        assert absent not in code, absent
+    debut = code.index("ARG PLAYWRIGHT_VERSION")
+    bloc = code[debut:code.index("COPY dev/fabriquer.mjs", debut)]
+    assert not re.search(r"\bffmpeg\b", bloc), "le ffmpeg de Debian est revenu dans l'image"
+    for paquet in ("libgbm1", "libnss3", "libxkbcommon0", "fonts-liberation", "fonts-noto-color-emoji"):
+        assert paquet in bloc, paquet
+    assert '"playwright@${PLAYWRIGHT_VERSION}"' in bloc
+    # La liste des bibliotheques se verifie contre la coquille de la version
+    # epinglee, telechargee puis retiree DANS LA MEME COUCHE.
+    essai = bloc.index("install --only-shell chromium")
+    assert bloc.index('ldd "$coquille"') > essai
+    assert bloc.index('rm -rf "$essai"') > bloc.index('ldd "$coquille"')
+    assert '[ -n "$coquille" ]' in bloc, "une coquille introuvable passerait la verification"
+    assert "chown vscode:vscode /opt/codelab/outils-video" in bloc
     assert "COPY dev/fabriquer.mjs dev/scenario-modele.mjs dev/habillage.mjs" in dockerfile
     # La police des titres, copiee a cote : rien n'est charge en ligne.
     assert "COPY app-manager/app/manrope-latin.woff2 app-manager/app/LICENCE-manrope.txt " \

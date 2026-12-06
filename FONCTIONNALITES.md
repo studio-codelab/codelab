@@ -588,8 +588,10 @@ plus tard.
 
 **Prêt à l'emploi**
 
-- **Outils installés** : Python 3.13, Node et npm, git, `psql`, `codex`, `dagster` ; Chromium, Piper
-  (voix française) et ffmpeg pour les vidéos.
+- **Outils installés** : Python 3.13, Node et npm, git, `psql`, `codex`, `dagster`. Les outils des
+  vidéos (Chromium, Piper et sa voix française, ffmpeg) s'installent au premier `codelab video` :
+  quelques minutes et environ 700 Mo, une seule fois, gardés d'une mise à jour à l'autre. L'image
+  du poste en est allégée d'environ 1,1 Go.
 - **Connexions déjà configurées** : `psql`, `psycopg.connect()` et `redis-cli -h codelab-redis`
   marchent sans argument.
 - **Git** : la configuration globale survit aux mises à jour. Les clés restent sur ton poste (`ssh -A`).
@@ -610,7 +612,7 @@ plus tard.
 - **Agents de code** : Codex (compte ChatGPT) et Claude Code lisent le même manuel, `AGENTS.md`.
 - **Vidéos sans IA côté CodeLab** : le scénario est du code du projet, qu'un agent de code peut
   écrire ; le tournage, la voix (Piper), l'habillage, la musique et le montage (ffmpeg) tournent sur
-  le poste, hors ligne. L'accroche du titre reprend la description de la tuile si le scénario n'en
+  le poste, hors ligne (seul le premier tournage télécharge les outils). L'accroche du titre reprend la description de la tuile si le scénario n'en
   donne pas.
 
 ## 7. Projets et Dagster

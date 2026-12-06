@@ -93,29 +93,58 @@ RUN npm install -g @openai/codex \
 # Le scenario est du code du projet (video/scenario.mjs) ; le hub montre
 # ensuite video/presentation.mp4 sur la tuile de l'application.
 #
-# Environ 400 Mo de plus dans l'image (Chromium et ses bibliotheques, ffmpeg,
-# onnxruntime et la voix). Des couches a part, AVANT la copie des scripts :
-# modifier fabriquer.mjs ne retelecharge pas Chromium.
-ENV PLAYWRIGHT_BROWSERS_PATH=/usr/local/share/codelab/video/navigateurs
+# LES OUTILS LOURDS S'INSTALLENT AU PREMIER TOURNAGE, pas ici. Vecu : « no
+# space left on device », puis une image du poste de 2,93 Go dont la video
+# prenait pres de la moitie, pour une commande que tout le monde ne lance
+# pas. « codelab video » installe la premiere fois, sous le compte des
+# sessions et dans /opt/codelab/outils-video (un volume, voir le compose) :
+# la coquille de Chromium, ffmpeg, Piper et sa voix. Voir « les outils de la
+# video » dans dev/codelab.
+#
+# Restent dans l'image ce qui demande root :
+#   - les bibliotheques de Chromium : la liste « chromium » de Playwright
+#     pour Debian 13 (nativeDeps.js de la version epinglee), et les polices
+#     latines et emoji. Sans xvfb ni les polices chinoises, japonaises et
+#     thaies de « --with-deps » : la coquille sans ecran n'a pas d'ecran a
+#     simuler, et les applications du poste sont en francais ;
+#   - Playwright lui-meme (13 Mo), que fabriquer.mjs importe.
+# LA LISTE SE VERIFIE ICI : la coquille de la version epinglee est
+# telechargee dans un dossier jetable, ldd dit s'il lui manque une
+# bibliotheque, et le build echoue plutot que le premier tournage. Le
+# dossier part dans la meme couche : rien n'en reste dans l'image.
+#
+# ESSAYE ET ECARTE :
+#   - « playwright install --with-deps chromium » : il installe aussi le
+#     Chromium complet (372 Mo mesures) que le tournage, sans ecran, ne lance
+#     jamais, et xvfb et les polices d'Asie (pres de 100 Mo) ;
+#   - installer au premier tournage avec apt : le compte des sessions n'a
+#     pas root, et ne l'aura pas (voir le groupe codelab plus haut). D'ou un
+#     ffmpeg statique (imageio-ffmpeg, par pip) plutot que celui de Debian ;
+#   - le ffmpeg de Debian dans l'image : pres de 200 Mo de bibliotheques
+#     (estimation sur les index Ubuntu 24.04), pour la seule video.
+# Des couches a part, AVANT la copie des scripts : modifier fabriquer.mjs ne
+# retelecharge rien.
 ARG PLAYWRIGHT_VERSION=1.56.1
-ARG PIPER_VERSION=1.8.0
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends ffmpeg \
+    && apt-get install -y --no-install-recommends \
+        libasound2t64 libatk-bridge2.0-0t64 libatk1.0-0t64 libatspi2.0-0t64 libcairo2 \
+        libcups2t64 libdbus-1-3 libdrm2 libgbm1 libglib2.0-0t64 libnspr4 libnss3 \
+        libpango-1.0-0 libx11-6 libxcb1 libxcomposite1 libxdamage1 libxext6 libxfixes3 \
+        libxkbcommon0 libxrandr2 \
+        libfontconfig1 libfreetype6 fonts-liberation fonts-noto-color-emoji \
+    && rm -rf /var/lib/apt/lists/* \
     && mkdir -p /usr/local/share/codelab/video \
     && cd /usr/local/share/codelab/video \
     && npm install --no-audit --no-fund --omit=dev "playwright@${PLAYWRIGHT_VERSION}" \
-    && npx playwright install --with-deps chromium \
     && npm cache clean --force \
-    && rm -rf /var/lib/apt/lists/*
-# La voix : « siwis », francaise, qualite moyenne (60 Mo), sous licence
-# libre. Piper attend sa configuration a cote du modele (.onnx.json).
-RUN pip install --no-cache-dir "piper-tts==${PIPER_VERSION}" \
-    && mkdir -p /usr/local/share/codelab/voix \
-    && for f in fr_FR-siwis-medium.onnx fr_FR-siwis-medium.onnx.json; do \
-         curl -fsSL -o "/usr/local/share/codelab/voix/$f" \
-           "https://huggingface.co/rhasspy/piper-voices/resolve/main/fr/fr_FR/siwis/medium/$f"; \
-       done \
-    && piper --help >/dev/null
+    && essai="$(mktemp -d)" \
+    && PLAYWRIGHT_BROWSERS_PATH="$essai" node node_modules/playwright/cli.js install --only-shell chromium \
+    && coquille="$(find "$essai" -type f -name headless_shell | head -n 1)" \
+    && [ -n "$coquille" ] \
+    && ! ldd "$coquille" | grep "not found" \
+    && rm -rf "$essai" \
+    && mkdir -p /opt/codelab/outils-video \
+    && chown vscode:vscode /opt/codelab/outils-video
 # L'habillage (habillage.mjs : titre anime, fenetre, sous-titres, musique
 # composee sur place) ecrit ses titres en Manrope, la police du panneau,
 # copiee a cote : aucune police chargee en ligne pendant le montage.

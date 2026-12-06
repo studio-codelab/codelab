@@ -152,6 +152,8 @@ démarre plus. Le **Diagnostic** surveille l'espace et prévient avant.
      `sudo find /DATA/AppData/codelab/vscode-server -mindepth 1 -delete`, puis
      `docker start codelab-dev`. VS Code se réinstalle à la connexion suivante ; réinstalle Claude
      Code et Codex côté serveur (« Install in SSH ») ;
+   - les outils de la vidéo : `sudo find /DATA/AppData/codelab/outils-video -mindepth 1 -delete`.
+     Le prochain `codelab video` les réinstalle (quelques minutes, environ 700 Mo) ;
    - les caches de build des applications :
      `sudo rm -rf /DATA/AppData/codelab/app-manager/home/*/.npm /DATA/AppData/codelab/app-manager/home/*/.cache` ;
    - une base `codelab_essai_restauration` restée là (un essai interrompu) :

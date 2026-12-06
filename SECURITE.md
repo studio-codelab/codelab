@@ -255,6 +255,12 @@ Sans lui, les réglages chiffrés deviennent illisibles.
   - Trivy analyse le dépôt chaque semaine (vulnérabilités, secrets, mauvaises configurations).
 - **Les dépendances des projets** sont auditées chaque semaine contre la base OSV (asset
   `audit_dependances` du diagnostic). Une vulnérabilité fait échouer le run, donc partir un mail.
+- **Les outils de la vidéo s'installent au premier tournage**, sous le compte des sessions et
+  jamais en root, dans un dossier à lui seul (`/opt/codelab/outils-video`, `755`). Ils viennent de
+  leurs sources habituelles, en HTTPS et à versions figées : Chromium par Playwright
+  (`cdn.playwright.dev`), Piper et `imageio-ffmpeg` par `pypi.org` (paquets binaires seulement),
+  la voix par `huggingface.co`. Au démarrage, l'entrypoint rend ce dossier au compte des sessions
+  sans descendre dedans : un `chown -R` en root suivrait les liens qu'on y aurait posés.
 
 ## Surveillance
 
@@ -397,6 +403,10 @@ Sans lui, les réglages chiffrés deviennent illisibles.
 - **La boîte mail de chaque utilisateur** reçoit ses codes : sa sécurité compte. La clé d'accès reste
   le moyen le plus sûr.
 - **Le serveur lui-même** (système, mises à jour, accès physique) est sous ta responsabilité.
+- **Les outils de la vidéo ne suivent pas les correctifs de l'image.** Leurs versions sont figées
+  dans `dev/codelab` : le ffmpeg statique ne reçoit pas les correctifs hebdomadaires de Debian, et
+  la voix suit la branche principale de son dépôt, sans empreinte vérifiée. Ils ne servent qu'à
+  filmer tes propres applications et à monter ce film.
 - **Dagster garde le compte administrateur de Postgres.** Il charge les `definitions.py` de tous
   les projets dans un même processus : le code d'un job peut donc atteindre toutes les bases. C'est
   la limite du cloisonnement des bases ; Dagster reste réservé à l'administrateur.

@@ -198,6 +198,7 @@ services:
       - *workspace
       - /DATA/AppData/codelab/config/ssh:/var/lib/codelab/ssh
       - /DATA/AppData/codelab/vscode-server:/home/vscode/.vscode-server
+      - /DATA/AppData/codelab/outils-video:/opt/codelab/outils-video
       - /DATA/AppData/codelab/config:/var/lib/codelab/config:ro
 
     networks:

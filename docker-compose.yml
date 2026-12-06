@@ -403,6 +403,12 @@ services:
       # pour repartir propre ne doit rien couter d'autre qu'une
       # reinstallation.
       - /DATA/AppData/codelab/vscode-server:/home/vscode/.vscode-server
+      # LES OUTILS DE LA VIDEO (Chromium sans ecran, ffmpeg, Piper et sa voix,
+      # environ 700 Mo), installes par le premier « codelab video » et pas
+      # dans l'image : sans ce montage, ils se reinstallent apres chaque
+      # mise a jour. Comme vscode-server, des binaires a retelecharger, pas
+      # des donnees : le vider ne coute qu'une reinstallation.
+      - /DATA/AppData/codelab/outils-video:/opt/codelab/outils-video
       # Cible differente du montage ci-dessus, donc pas d'imbrication : le
       # fichier de secrets reste en lecture seule pour ce conteneur.
       - /DATA/AppData/codelab/config:/var/lib/codelab/config:ro

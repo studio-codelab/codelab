@@ -1178,6 +1178,58 @@ def test_le_dossier_du_serveur_vscode_est_rendu_a_son_utilisateur():
 
 
 
+def test_les_outils_de_la_video_survivent_a_une_mise_a_jour_d_image():
+    """Vecu : une image du poste de 2,93 Go. Chromium, ffmpeg et Piper
+    s'installent au premier « codelab video » dans /opt/codelab/outils-video :
+    sans montage, ils se reinstalleraient apres chaque mise a jour."""
+    for chemin in _composes():
+        texte = open(chemin, encoding="utf-8").read()
+        assert "/DATA/AppData/codelab/outils-video:/opt/codelab/outils-video" in texte, (
+            f"{os.path.basename(chemin)} ne persiste pas les outils de la video")
+
+
+
+
+def test_le_dossier_des_outils_de_la_video_est_rendu_a_son_seul_utilisateur(tmp_path):
+    """Docker cree le montage EN ROOT : sans ce chown, le premier tournage
+    echoue sur un refus d'ecriture. Le dossier seul et jamais son contenu :
+    un « chown -R » en root suivrait ce que le compte des sessions y aurait
+    pose. Joue tel quel sur un faux dossier, avec un faux chown."""
+    import subprocess
+    source = _entrypoint_dev()
+    debut = source.index("OUTILS_VIDEO_DIR=/opt/codelab/outils-video")
+    bloc = source[debut:source.index("\n# ----", debut)]
+    assert "chown -R" not in bloc and '[ ! -L "$OUTILS_VIDEO_DIR" ]' in bloc
+    trace = tmp_path / "trace.txt"
+    faux = tmp_path / "faux"
+    faux.mkdir()
+    for nom in ("chown", "chmod"):
+        (faux / nom).write_text(f'#!/bin/sh\necho "{nom} $*" >> "{trace}"\n')
+        (faux / nom).chmod(0o755)
+    dossier = tmp_path / "outils-video"
+    lien = tmp_path / "lien"
+    env = dict(os.environ, PATH=f"{faux}{os.pathsep}{os.environ['PATH']}")
+
+    def jouer(cible, utilisateur):
+        script = bloc.replace("/opt/codelab/outils-video", str(cible))
+        subprocess.run(["bash", "-c", f'SSH_USER={utilisateur}\n{script}'], env=env, check=True)
+
+    dossier.mkdir()
+    jouer(dossier, "personne-de-ce-nom")
+    assert trace.read_text() == (f"chown personne-de-ce-nom:personne-de-ce-nom {dossier}\n"
+                                 f"chmod 755 {dossier}\n")
+    trace.unlink()
+    lien.symlink_to(dossier, target_is_directory=True)
+    jouer(lien, "personne-de-ce-nom")
+    assert not trace.exists(), "un lien a la place du dossier a ete suivi"
+    # Deja a son utilisateur : rien a faire, a chaque demarrage.
+    import pwd
+    jouer(dossier, pwd.getpwuid(os.getuid()).pw_name)
+    assert not trace.exists()
+
+
+
+
 # ---------- 49. le workspace s'ecrit, et OpenClaw se parle en page --------
 #
 # Deux demandes de Lucas : « vscode doit avoir acces aux dossiers des projets
