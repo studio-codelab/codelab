@@ -663,6 +663,14 @@ musique composee sur place et effacee sous la voix -- et monte le tout avec
 ffmpeg. Resultat : `video/presentation.mp4` et `video/affiche.jpg`, a
 versionner avec le projet. Quelques minutes. Rien ne part sur Internet.
 
+**Le premier `codelab video` du poste installe d'abord ses outils**
+(Chromium sans ecran, ffmpeg, Piper et sa voix : environ 700 Mo, dans
+`/opt/codelab/outils-video`), quelques minutes de plus, une seule fois. Il
+lui faut internet et 1,5 Go libres ; sinon il s'arrete en disant pourquoi,
+sans rien laisser. Ces outils ne servent qu'au tournage : ni `ffmpeg` ni
+Chromium ne sont dans le PATH du poste. Un projet qui en a besoin les
+declare dans ses propres dependances.
+
 **Quand on te demande la video** : remplace le tour automatique par une vraie
 demonstration (les deux ou trois gestes qui montrent a quoi sert
 l'application, chacun avec sa phrase), puis lance `codelab video`.

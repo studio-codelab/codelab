@@ -37,7 +37,9 @@ leur nom (`codelab-postgres`, `codelab-app-manager`…).
 
 - **Langages** : Python 3.13 avec `psycopg` et `dagster` ; Node et npm.
 - **Ligne de commande** : git, curl, `psql`, `redis-cli`, `codex`.
-- **Vidéo** : Chromium (Playwright), `piper` et sa voix française `fr_FR-siwis-medium`, `ffmpeg` — pour `codelab video`.
+- **Vidéo** : Playwright et les bibliothèques de Chromium. Le reste (Chromium sans écran, `ffmpeg`,
+  `piper` et sa voix française `fr_FR-siwis-medium`) s'installe au premier `codelab video` : voir
+  « Les outils de la vidéo » plus bas.
 - **Connexions prêtes** dans chaque session (`/etc/profile.d/`) :
 
 | Variables | Effet |
@@ -56,7 +58,7 @@ leur nom (`codelab-postgres`, `codelab-app-manager`…).
 | `… --sans-db` (`--no-db`) | sans la base |
 | `codelab update [projet]` | remet un projet existant au niveau de la stack, sans rien effacer : réécrit le bloc du manuel dans `AGENTS.md`, pose `CLAUDE.md` s'il manque, ajoute les modules manquants et remplace ceux que git garde intacts (une copie modifiée reste), ajoute `.env` et `.dagster-venv/` au `.gitignore`, crée la base si elle manque. Sans nom : le projet du dossier courant |
 | `… --tous` (`--all`) | chaque projet de `/workspace` qui porte le manuel CodeLab |
-| `codelab video [projet]` | la vidéo de présentation, en un geste : pose `video/scenario.mjs` s'il manque (un tour automatique de l'application, sans rien à remplir), puis le joue dans Chromium, ajoute la voix off (Piper, en français, hors ligne), l'habille (`habillage.mjs` : titre animé, application dans une fenêtre sur fond vivant, sous-titres, carton de fin, musique composée sur place) et monte `video/presentation.mp4` et `video/affiche.jpg` avec ffmpeg. Sans nom : le projet du dossier courant (le terminal de VS Code). Filmée par le hub, une application privée s'ouvre sans connexion, et démarre si elle est arrêtée (une adresse locale muette passe d'elle-même par le hub, et le panneau retrouve l'application par le dossier du projet, quel que soit son nom) : un laissez-passer de tournage obtenu avec `~/.codelab-tournage` (la clé que le poste recopie du panneau, `0600`). Une application qui montre encore son propre formulaire de connexion arrête le tournage avant de filmer : elle doit brancher `codelab_auth`. Voir les sections 9 et 14 du manuel |
+| `codelab video [projet]` | la vidéo de présentation, en un geste : pose `video/scenario.mjs` s'il manque (un tour automatique de l'application, sans rien à remplir), puis le joue dans Chromium, ajoute la voix off (Piper, en français, hors ligne), l'habille (`habillage.mjs` : titre animé, application dans une fenêtre sur fond vivant, sous-titres, carton de fin, musique composée sur place) et monte `video/presentation.mp4` et `video/affiche.jpg` avec ffmpeg. La première fois, installe d'abord ses outils (voir « Les outils de la vidéo »). Sans nom : le projet du dossier courant (le terminal de VS Code). Filmée par le hub, une application privée s'ouvre sans connexion, et démarre si elle est arrêtée (une adresse locale muette passe d'elle-même par le hub, et le panneau retrouve l'application par le dossier du projet, quel que soit son nom) : un laissez-passer de tournage obtenu avec `~/.codelab-tournage` (la clé que le poste recopie du panneau, `0600`). Une application qui montre encore son propre formulaire de connexion arrête le tournage avant de filmer : elle doit brancher `codelab_auth`. Voir les sections 9 et 14 du manuel |
 | `codelab help [commande]` | l'aide (en anglais) ; avec un nom, le détail de la commande ; `codelab` seul l'affiche aussi |
 | `codelab db <nom>` | la base seule : `<nom>`, son compte, son schéma `dagster` et le `search_path` (idempotent), par le gardien des bases ; appelée par `create` et `update` |
 | `codelab vscode-bases` | les connexions SQLTools (voir plus bas) ; appelée par `create`, `update` et le poste |
@@ -168,6 +170,15 @@ code (le tien, ou celui d'un agent) n'a pas à pouvoir le faire.
   versions d'extension que le registre de VS Code (`extensions/extensions.json`) ne nomme plus, les
   paquets déjà installés (`data/CachedExtensionVSIXs`) et les journaux de plus de 7 jours. Sans
   registre lisible, aucune extension ne part ; les réglages restent. Vécu : 3,5 Go.
+- **Les outils de la vidéo, au premier tournage** : la première fois, `codelab video` installe sous
+  le compte des sessions, dans `/opt/codelab/outils-video` (monté depuis
+  `/DATA/AppData/codelab/outils-video`) : la coquille sans écran de Chromium (par Playwright), un
+  `ffmpeg` statique (`imageio-ffmpeg`), Piper et sa voix. Environ 700 Mo, quelques minutes, une
+  seule fois : il faut internet (`cdn.playwright.dev`, `pypi.org`, `huggingface.co`) et 1,5 Go
+  libres, sinon rien ne s'installe et le message dit pourquoi. Un dossier par jeu de versions :
+  une image qui change Playwright, Piper ou Python installe à côté, puis retire l'ancien. Sans le
+  montage, les outils vivent dans le conteneur et se réinstallent après chaque mise à jour.
+  Vécu : l'image pesait 2,93 Go, dont environ 1,4 Go pour la vidéo, que tout le monde ne fait pas.
 - **La mémoire, guettée** : `codelab memory --guetter` tourne sous le compte des sessions. Chaque
   processus tué faute de mémoire (compteur `oom_kill` du cgroup) ou création refusée au plafond de
   processus s'écrit dans `docker logs codelab-dev`, avec les trois plus gros consommateurs, et dans
@@ -192,7 +203,7 @@ code (le tien, ou celui d'un agent) n'a pas à pouvoir le faire.
 
 | Fichier | Rôle |
 |---|---|
-| `Dockerfile` | `python:3.13-slim`, openssh, git, Node, `postgresql-client`, `codex`, Chromium, Piper, ffmpeg ; utilisateur `vscode` (uid 1000), groupe `codelab` (gid 2000) |
+| `Dockerfile` | `python:3.13-slim`, openssh, git, Node, `postgresql-client`, `codex`, Playwright et les bibliothèques de Chromium (vérifiées par `ldd` au build) ; utilisateur `vscode` (uid 1000), groupe `codelab` (gid 2000) |
 | `entrypoint.sh` | au démarrage : permissions de `/workspace`, `CODEX_HOME` et manuel, `CLAUDE_CONFIG_DIR`, clés hôte, `authorized_keys` reconstruit depuis `authorized_keys.d/`, variables de session, gitconfig, extensions et réglages de mémoire de VS Code, guetteur de mémoire ; puis `sshd -D -e` en processus principal |
 | `codelab` | l'outil de projet |
 | `AGENTS.md` | le manuel des projets, livré dans l'image |
@@ -213,6 +224,7 @@ code (le tien, ou celui d'un agent) n'a pas à pouvoir le faire.
 | `/var/lib/codelab/ssh` | clés autorisées et clés hôte |
 | `/var/lib/codelab/config` (lecture seule) | `credentials.env` |
 | `/home/vscode/.vscode-server` | serveur et extensions VS Code |
+| `/opt/codelab/outils-video` | les outils de la vidéo, installés au premier tournage |
 
 Une base indisponible ne bloque jamais `sshd` : l'accès SSH est justement ce qui sert à la réparer.
 

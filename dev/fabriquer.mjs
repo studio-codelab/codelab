@@ -14,8 +14,10 @@
 //   affiche.jpg        une image de la demonstration, pour le lecteur
 //
 // Rien ne sort du serveur : ni le navigateur, ni la voix, ni le montage
-// n'appellent un service en ligne. Le panneau montre ensuite le fichier
-// dans le hub (bouton de lecture sur la tuile de l'application).
+// n'appellent un service en ligne. Seule la premiere fois, « codelab video »
+// telecharge les outils (voir « les outils de la video » dans dev/codelab).
+// Le panneau montre ensuite le fichier dans le hub (bouton de lecture sur la
+// tuile de l'application).
 
 import { spawnSync } from "node:child_process";
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
@@ -30,7 +32,10 @@ const require = createRequire(import.meta.url);
 const { chromium } = require("playwright");
 
 const OUTILS = fileURLToPath(new URL(".", import.meta.url));
-const VOIX = process.env.CODELAB_VOIX || "/usr/local/share/codelab/voix/fr_FR-siwis-medium.onnx";
+// La voix, ffmpeg, piper et Chromium : installes au premier tournage par
+// « codelab video », qui donne ici leurs chemins (CODELAB_VOIX, PATH,
+// PLAYWRIGHT_BROWSERS_PATH). Lance a la main, sans la voix : pas de voix off.
+const VOIX = process.env.CODELAB_VOIX || "";
 
 function dire(texte) { console.log(`[codelab video] ${texte}`); }
 // Un champ mot de passe dans la premiere page : l'application demande ses
@@ -58,9 +63,22 @@ function lancer(cmd, args, options = {}) {
   }
   return r.stdout;
 }
+// LA DUREE, PAR FFMPEG SEUL. Le ffmpeg installe au premier tournage
+// (imageio-ffmpeg, statique : voir « les outils de la video » dans
+// dev/codelab) vient sans ffprobe. « ffmpeg -i » ecrit la meme duree que
+// ffprobe (celle du conteneur) avant de se plaindre qu'il manque une
+// sortie ; sans elle (« N/A »), le fichier est lu jusqu'au bout et la
+// derniere position compte.
+function enSecondes(h, m, s) { return Number(h) * 3600 + Number(m) * 60 + Number(s); }
 function duree(fichier) {
-  return parseFloat(lancer("ffprobe", ["-v", "error", "-show_entries", "format=duration",
-                                       "-of", "default=nw=1:nk=1", fichier]).trim()) || 0;
+  const entete = spawnSync("ffmpeg", ["-hide_banner", "-i", fichier], { encoding: "utf-8" });
+  if (entete.error) throw new Error(`ffmpeg : ${entete.error.message}`);
+  const d = /Duration: (\d+):(\d+):(\d+(?:\.\d+)?)/.exec(entete.stderr || "");
+  if (d) return enSecondes(d[1], d[2], d[3]);
+  const lu = spawnSync("ffmpeg", ["-hide_banner", "-nostdin", "-i", fichier, "-f", "null", "-"],
+                       { encoding: "utf-8" });
+  const temps = [...(lu.stderr || "").matchAll(/time=(\d+):(\d+):(\d+(?:\.\d+)?)/g)].pop();
+  return temps ? enSecondes(temps[1], temps[2], temps[3]) : 0;
 }
 const attendre = s => new Promise(r => setTimeout(r, Math.max(0, s) * 1000));
 

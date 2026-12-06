@@ -9,7 +9,8 @@
 #                             manuel de l'agent, CLAUDE.md, modules, .gitignore,
 #                             base -- sans toucher a ce que le projet a ecrit
 #     ... --tous               tous les projets CodeLab de /workspace (--all)
-#   codelab video [projet]    la video de presentation du projet (video/presentation.mp4)
+#   codelab video [projet]    la video de presentation du projet (video/presentation.mp4) ;
+#                             la premiere installe ses outils (/opt/codelab/outils-video)
 #   codelab memory            ce qui prend la memoire du poste, et les processus
 #                             que le noyau a tues faute de memoire
 #     ... --guetter           (l'entrypoint) surveille, journalise, ecrit l'etat
@@ -97,6 +98,9 @@ codelab video [project]
       locally composed music;
     - produces video/presentation.mp4 and video/affiche.jpg.
   No argument: the project of the current folder (the VS Code terminal).
+  The first run installs the video tools (headless Chromium, ffmpeg, Piper
+  and its voice, about 700 MB) in /opt/codelab/outils-video: a few more
+  minutes, internet access and 1.5 GB of free disk, once.
 HELP
     ;;
     db) cat <<'HELP'
@@ -868,6 +872,132 @@ cmd_update() {
 # tuile de l'application.
 VIDEO_OUTILS="${CODELAB_VIDEO_OUTILS:-/usr/local/share/codelab/video}"
 
+# --------------------------- les outils de la video ---------------------------
+#
+# INSTALLES AU PREMIER TOURNAGE, PAS DANS L'IMAGE. Vecu : « no space left on
+# device », et une image du poste de 2,93 Go dont la video prenait pres de
+# la moitie. La premiere fois, « codelab video » installe ici, sous le compte
+# des sessions (il n'a pas root, et l'installation n'en a pas besoin) :
+#   navigateurs/   la coquille sans ecran de Chromium et le ffmpeg
+#                  d'enregistrement de Playwright (environ 280 Mo) ;
+#   python/        un environnement a part : Piper et onnxruntime, et
+#                  imageio-ffmpeg, un ffmpeg statique (environ 370 Mo) ;
+#   voix/          la voix francaise « siwis » de Piper (60 Mo) ;
+#   bin/           ffmpeg et piper, mis en tete du PATH du tournage.
+# Les bibliotheques systeme de Chromium, elles, restent dans l'image (apt
+# demande root) : voir dev/Dockerfile.
+#
+# UN DOSSIER PAR JEU DE VERSIONS (Playwright de l'image, Piper, ffmpeg,
+# Python, architecture). Une image qui change l'une d'elles installe a cote,
+# puis retire l'ancien dossier : jamais de melange de deux versions. Le
+# fichier « pret » s'ecrit en dernier : une installation coupee (disque
+# plein, reseau) est refaite en entier au tournage suivant.
+#
+# /opt/codelab/outils-video est un volume (docker-compose) : les outils
+# survivent aux mises a jour de l'image. Sans ce volume, ils vivent dans le
+# conteneur et se reinstallent apres chaque recreation. L'entrypoint rend le
+# dossier au compte des sessions.
+#
+# ESSAYE ET ECARTE :
+#   - garder les outils dans l'image : environ 1,4 Go pour tout le monde,
+#     telecharges a chaque mise a jour, meme sans jamais faire de video ;
+#   - les installer avec apt : il faudrait root, que le compte des sessions
+#     n'a pas (un agent y execute des commandes sans relecture) ;
+#   - /workspace : sauvegarde avec les projets, et d'autres comptes y
+#     ecrivent ; des executables lances par « vscode » ne doivent dependre que
+#     de lui.
+OUTILS_VIDEO="${CODELAB_VIDEO_LOCAL:-/opt/codelab/outils-video}"
+PIPER_VERSION=1.8.0
+FFMPEG_VERSION=0.8.2          # imageio-ffmpeg : ffmpeg 9 statique, x264 et AAC compris
+VOIX_NOM=fr_FR-siwis-medium
+VOIX_URL=https://huggingface.co/rhasspy/piper-voices/resolve/main/fr/fr_FR/siwis/medium
+# 1,5 Go libres avant de commencer : 700 Mo installes, les archives le temps
+# de les ouvrir, et de la marge. Vecu : un disque plein arrete Postgres et
+# le panneau ; mieux vaut ne pas installer que remplir le disque.
+PLACE_VIDEO_KO="${CODELAB_VIDEO_PLACE_KO:-1500000}"
+
+# Lancee dans un sous-shell (voir preparer_outils_video) : son umask et son
+# « exit » ne touchent pas le tournage qui suit.
+echec_outils_video() {
+  echo "codelab video: installation des outils impossible : $1." >&2
+  exit 1
+}
+
+installer_outils_video() {
+  # 755 et pas le 775 des sessions : des executables, que seul leur
+  # proprietaire doit pouvoir remplacer.
+  umask 022
+  mkdir -p "$ICI/tmp" "$ICI/bin" "$ICI/voix" || echec_outils_video "$ICI ne se cree pas"
+  # Les archives se deballent a cote, sur le disque mesure, et pas dans le
+  # /tmp du conteneur.
+  export TMPDIR="$ICI/tmp"
+  PLAYWRIGHT_BROWSERS_PATH="$ICI/navigateurs" \
+    node "$VIDEO_OUTILS/node_modules/playwright/cli.js" install --only-shell chromium \
+    || echec_outils_video "Chromium ne s'est pas telecharge (cdn.playwright.dev)"
+  python3 -m venv "$ICI/python" || echec_outils_video "python3 -m venv a echoue"
+  # --only-binary : rien ne se compile ici (pas de compilateur dans l'image).
+  "$ICI/python/bin/pip" install --quiet --no-cache-dir --disable-pip-version-check \
+    --only-binary :all: "piper-tts==$PIPER_VERSION" "imageio-ffmpeg==$FFMPEG_VERSION" \
+    || echec_outils_video "Piper ou ffmpeg ne s'est pas installe (pypi.org)"
+  set -- "$ICI"/python/lib/python*/site-packages/imageio_ffmpeg/binaries/ffmpeg-*
+  { [ "$#" -eq 1 ] && [ -x "$1" ]; } || echec_outils_video "le ffmpeg d'imageio-ffmpeg est introuvable"
+  { ln -s "$1" "$ICI/bin/ffmpeg" && ln -s ../python/bin/piper "$ICI/bin/piper"; } \
+    || echec_outils_video "les liens de $ICI/bin ne se creent pas"
+  for f in "$VOIX_NOM.onnx" "$VOIX_NOM.onnx.json"; do
+    { curl -fsSL --retry 3 -o "$ICI/voix/$f.part" "$VOIX_URL/$f" \
+        && mv "$ICI/voix/$f.part" "$ICI/voix/$f"; } \
+      || echec_outils_video "la voix ne s'est pas telechargee (huggingface.co)"
+  done
+  "$ICI/bin/ffmpeg" -hide_banner -version >/dev/null 2>&1 || echec_outils_video "ffmpeg ne demarre pas"
+  "$ICI/bin/piper" --help >/dev/null 2>&1 || echec_outils_video "piper ne demarre pas"
+  rm -rf "$ICI/tmp"
+  : > "$ICI/pret"
+}
+
+preparer_outils_video() {
+  pw=$(sed -n 's/^ *"version": *"\([^"]*\)".*/\1/p' \
+         "$VIDEO_OUTILS/node_modules/playwright/package.json" 2>/dev/null | head -n 1)
+  py=$(python3 -c 'import sys; print("%d.%d" % sys.version_info[:2])')
+  ICI="$OUTILS_VIDEO/playwright-${pw:-inconnu}_piper-${PIPER_VERSION}_ffmpeg-${FFMPEG_VERSION}_python-${py}_$(uname -m)"
+  [ -f "$ICI/pret" ] && return 0
+  if [ ! -d "$OUTILS_VIDEO" ] || [ ! -w "$OUTILS_VIDEO" ]; then
+    echo "codelab video: $OUTILS_VIDEO manque ou n'est pas a toi : redemarre codelab-dev" \
+         "(son demarrage le prepare)." >&2
+    exit 1
+  fi
+  # Deux tournages lances ensemble : le second attend la fin de
+  # l'installation, puis trouve les outils prets. Le verrou se rend avant le
+  # tournage, qui peut durer des minutes.
+  exec 9>"$OUTILS_VIDEO/.verrou"
+  flock 9
+  if [ ! -f "$ICI/pret" ]; then
+    # Les autres versions, et une installation coupee de celle-ci, partent
+    # AVANT de mesurer la place : c'est elle qu'il faut. Un lien s'efface
+    # lui-meme : « rm -rf lien/ » viderait le dossier qu'il vise.
+    for ancien in "$OUTILS_VIDEO"/*; do
+      if [ -L "$ancien" ]; then rm -f "$ancien"
+      elif [ -d "$ancien" ]; then rm -rf "$ancien"
+      fi
+    done
+    libre=$(df -Pk "$OUTILS_VIDEO" | awk 'NR == 2 {print $4}')
+    if [ "${libre:-0}" -lt "$PLACE_VIDEO_KO" ]; then
+      echo "codelab video: il faut $((PLACE_VIDEO_KO / 1000000)),$((PLACE_VIDEO_KO / 100000 % 10))" \
+           "Go libres pour installer les outils de la video, il en reste $((${libre:-0} / 1024)) Mo." >&2
+      echo "codelab video: fais de la place (section 6 de INCIDENTS.md), puis relance." >&2
+      exit 1
+    fi
+    echo "[codelab] premier tournage : installation des outils de la video (Chromium, ffmpeg," \
+         "la voix), quelques minutes, une seule fois..."
+    if ! ( installer_outils_video ); then
+      rm -rf "$ICI"
+      echo "codelab video: rien n'est garde ; relance « codelab video » quand c'est regle." >&2
+      exit 1
+    fi
+    echo "[codelab] outils de la video installes ($(du -sm "$ICI" | cut -f1) Mo dans $OUTILS_VIDEO)."
+  fi
+  exec 9>&-
+}
+
 cmd_video() {
   WS="${CODELAB_WORKSPACE:-/workspace}"
   if [ "$#" -ge 1 ]; then
@@ -899,13 +1029,16 @@ cmd_video() {
     echo "[codelab] Pour une vraie demonstration, decris-y les gestes (ou demande-le a ton"
     echo "[codelab] agent : section 14 du AGENTS.md), puis relance « codelab video »."
   fi
+  preparer_outils_video
   echo "[codelab] video de $nom : tournage, habillage et montage (quelques minutes)..."
-  # Chromium est installe dans l'image, a cote de Playwright. Le Dockerfile
-  # le dit par « ENV PLAYWRIGHT_BROWSERS_PATH », mais une session SSH (et
-  # donc le terminal de VS Code) ne recoit pas l'environnement du conteneur.
-  # Vecu : Playwright cherchait alors Chromium dans ~/.cache/ms-playwright
-  # et demandait « npx playwright install ». Le chemin se pose donc ici.
-  PLAYWRIGHT_BROWSERS_PATH="${PLAYWRIGHT_BROWSERS_PATH:-$VIDEO_OUTILS/navigateurs}" \
+  # LES CHEMINS SE POSENT ICI, et ceux de la session ne comptent pas. Vecu :
+  # « Executable doesn't exist at ~/.cache/ms-playwright/... » -- une
+  # session SSH (le terminal de VS Code) ne recoit pas l'environnement du
+  # conteneur. Et un PLAYWRIGHT_BROWSERS_PATH pose pour un projet viserait
+  # des navigateurs d'une autre version : le tournage prend ceux qu'il vient
+  # d'installer. ffmpeg et piper viennent de bin/, en tete du PATH.
+  PLAYWRIGHT_BROWSERS_PATH="$ICI/navigateurs" PATH="$ICI/bin:$PATH" \
+    CODELAB_VOIX="$ICI/voix/$VOIX_NOM.onnx" \
     node "$VIDEO_OUTILS/fabriquer.mjs" "$projet"
 }
 

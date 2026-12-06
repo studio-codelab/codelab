@@ -295,6 +295,25 @@ if [ -d "$VSCODE_SERVER_DIR" ]; then
     fi
 fi
 
+# ------------------- les outils de la video, et leurs droits -------------------
+#
+# « codelab video » y installe Chromium, ffmpeg et Piper au premier tournage,
+# sous le compte des sessions (voir « les outils de la video » dans
+# dev/codelab). Monte depuis l'hote, le dossier est CREE PAR DOCKER EN ROOT :
+# on le rend a ce compte, et lui seul.
+# Le dossier seul, pas son contenu : ce que l'installation y range lui
+# appartient deja, et un « chown -R » en root dans un dossier que le compte
+# des sessions remplit suivrait ce qu'il y aurait pose. 755 : des
+# executables que d'autres comptes ne doivent pas pouvoir remplacer.
+OUTILS_VIDEO_DIR=/opt/codelab/outils-video
+if [ -d "$OUTILS_VIDEO_DIR" ] && [ ! -L "$OUTILS_VIDEO_DIR" ]; then
+    if [ "$(stat -c %U "$OUTILS_VIDEO_DIR" 2>/dev/null)" != "$SSH_USER" ]; then
+        chown "$SSH_USER:$SSH_USER" "$OUTILS_VIDEO_DIR" 2>/dev/null \
+            && chmod 755 "$OUTILS_VIDEO_DIR" \
+            && echo "[codelab-dev] $OUTILS_VIDEO_DIR rendu a $SSH_USER."
+    fi
+fi
+
 # ------------------ le serveur VS Code, sans ses vieilles versions ------------------
 #
 # Vecu : 3,5 Go dans vscode-server sur un disque plein. A chaque mise a jour
