@@ -68,7 +68,14 @@ Le panneau ne crée jamais de projet : il **déclare** un dossier existant de `/
    - les applications par défaut sont remises en route ;
    - les mises à jour automatiques : une application qui a la case, dont un commit plus récent que
      sa version en service attend depuis deux minutes (`DELAI_MAJ_AUTO`), est construite puis
-     redémarrée (`maj_auto_tick`, en arrière-plan, sous le verrou d'action de l'application).
+     redémarrée (`maj_auto_tick`, en arrière-plan, sous le verrou d'action de l'application) ;
+   - le journal d'une application en marche qui dépasse 2 Mo : sa fin passe dans `<nom>.log.1`, puis
+     il est vidé sur place (`tourner_le_journal_en_marche`) ; l'application, qui écrit en ajout, n'est
+     pas relancée ;
+   - une fois par jour (`caches_tick`), les caches de build d'un dossier personnel (`home/<uid>`) qui
+     dépassent 256 Mo sont vidés : `.npm/_cacache`, `.npm/_logs`, `.cache/pip`, `.cache/uv`,
+     `.cache/yarn`. Jamais pendant un build, jamais `.npm/_npx` ni `.cache/ms-playwright`, et sans
+     suivre aucun lien (le dossier appartient à l'application).
 7. **Reprise** : au démarrage du panneau, toute application active est relancée.
    **Version en service** : le commit que chaque lancement met en service (celui du dernier build
    s'il y en a un) est noté avec son pid (table `processus`, colonne `commit_`). Un commit plus récent

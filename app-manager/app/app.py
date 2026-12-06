@@ -281,14 +281,47 @@ RESTART_MAX_ATTEMPTS = 5         # au-dela, on arrete d'essayer (evite une boucl
 def rotate_log_if_needed(name):
     """Renomme le journal en .1 (ecrasant l'ancien .1 s'il existe) s'il
     depasse MAX_LOG_BYTES. Appele au demarrage d'une app, avant de
-    rouvrir le fichier en ecriture -- pas de logique de purge en tache
-    de fond, juste un controle a chaque (re)demarrage."""
+    rouvrir le fichier en ecriture ; en marche, c'est
+    tourner_le_journal_en_marche qui prend le relais."""
     path = os.path.join(LOG_DIR, name + ".log")
     try:
         if os.path.exists(path) and os.path.getsize(path) > MAX_LOG_BYTES:
             os.replace(path, path + ".1")
     except OSError:
         pass
+
+
+def tourner_le_journal_en_marche(name):
+    """Le journal d'une application QUI TOURNE, ramene sous MAX_LOG_BYTES.
+
+    Vecu : la rotation ne se faisait qu'au demarrage. Une application bavarde
+    qui tourne des semaines faisait grossir son journal sans limite, sur un
+    disque deja plein.
+    Renommer ne marche pas ici : l'application ecrit dans le fichier que le
+    panneau lui a ouvert (en ajout, O_APPEND), et continuerait d'ecrire dans
+    le .1. On garde donc la fin du journal (MAX_LOG_BYTES) dans le .1, puis on
+    vide le fichier sur place : en ajout, l'ecriture reprend au debut. Les
+    lignes ecrites entre la copie et la troncature, quelques millisecondes,
+    se perdent : c'est le prix d'une rotation sans redemarrer l'application.
+    Le flux en direct (api_logs_stream) repart au debut d'un fichier qui
+    rapetisse.
+    """
+    path = os.path.join(LOG_DIR, name + ".log")
+    try:
+        taille = os.path.getsize(path)
+        if taille <= MAX_LOG_BYTES:
+            return False
+        with open(path, "rb") as f:
+            f.seek(max(0, taille - MAX_LOG_BYTES))
+            fin = f.read(MAX_LOG_BYTES)
+        tmp = path + ".1.tmp"
+        with open(tmp, "wb") as f:
+            f.write(fin)
+        os.replace(tmp, path + ".1")
+        os.truncate(path, 0)
+        return True
+    except OSError:
+        return False
 
 
 # --------------------------- bootstrap secrets ---------------------------
@@ -4548,6 +4581,131 @@ def ensure_child_home(nom=None):
     return chemin
 
 
+# ------------------------- les caches de build, plafonnes -------------------------
+#
+# Vecu : 774 Mo dans app-manager/home sur un disque plein -- plus que tous les
+# projets reunis. Chaque application garde son cache npm et pip dans son
+# dossier personnel (ensure_child_home) pour que ses builds aillent vite, et
+# rien ne le vidait : chaque version d'une dependance s'y ajoutait.
+#
+# Une fois par jour (caches_tick, dans le moniteur), les caches de build d'un
+# dossier personnel qui depassent CACHES_PLAFOND_OCTETS sont vides. Le build
+# suivant retelecharge ce qu'il lui faut. Seulement des caches connus, jamais
+# le reste du dossier :
+#   - .npm/_cacache et .npm/_logs, mais pas .npm/_npx : une application lancee
+#     par « npx » execute ce qui s'y trouve ;
+#   - .cache/pip, .cache/uv, .cache/yarn, mais pas .cache/ms-playwright : les
+#     navigateurs d'une application qui en pilote un, en marche.
+# Jamais pendant un build : il lit son cache.
+#
+# POURQUOI chaque maillon s'ouvre sans suivre de lien : le panneau efface ici
+#   en root, dans un dossier qui APPARTIENT a l'application. Elle pourrait
+#   remplacer .cache par un lien vers le projet d'une voisine (ou .npm vers le
+#   dossier des secrets) : un effacement qui suivrait le lien effacerait les
+#   fichiers d'un autre. Chaque maillon est ouvert en O_NOFOLLOW, la taille se
+#   mesure par descripteur (os.fwalk, sans suivre de lien) et l'effacement
+#   aussi (shutil.rmtree avec dir_fd).
+# DEPEND DE : ensure_child_home, qui garde le parent (CHILD_HOME) hors
+#   d'atteinte des applications -- elles ne peuvent pas remplacer leur
+#   dossier personnel lui-meme.
+# ECARTE : os.walk et rmtree sur des chemins -- le dernier maillon seulement
+#   est verifie, un lien en milieu de chemin est suivi.
+CACHES_DE_BUILD = (".npm/_cacache", ".npm/_logs", ".cache/pip", ".cache/uv", ".cache/yarn")
+CACHES_PLAFOND_OCTETS = 256 * 1024 * 1024
+CACHES_PERIODE = 86400
+_caches = {"dernier": 0.0, "en_cours": False}
+
+
+def _parent_du_cache(dossier_fd, relatif):
+    """(descripteur du dossier qui contient le cache, nom du cache), chaque
+    maillon ouvert sans suivre de lien ; (None, None) si l'un manque ou en
+    est un."""
+    *parents, nom = relatif.split("/")
+    fd = os.dup(dossier_fd)
+    try:
+        for maillon in parents:
+            suivant = os.open(maillon, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=fd)
+            os.close(fd)
+            fd = suivant
+    except OSError:
+        os.close(fd)
+        return None, None
+    return fd, nom
+
+
+def _taille_du_cache(parent_fd, nom):
+    """Octets d'un cache, mesures par descripteur, sans suivre aucun lien."""
+    try:
+        if not stat_mod.S_ISDIR(os.stat(nom, dir_fd=parent_fd, follow_symlinks=False).st_mode):
+            return 0
+    except OSError:
+        return 0
+    total = 0
+    for _, _, fichiers, rfd in os.fwalk(nom, dir_fd=parent_fd):
+        for fichier in fichiers:
+            try:
+                total += os.stat(fichier, dir_fd=rfd, follow_symlinks=False).st_size
+            except OSError:
+                pass
+    return total
+
+
+def vider_les_caches_de_build():
+    """Vide les caches de build trop gros ; rend {uid: octets liberes}."""
+    liberes = {}
+    try:
+        dossiers = [d for d in os.listdir(CHILD_HOME) if d.isdigit()]
+    except OSError:
+        return liberes
+    for uid in dossiers:
+        if uid in {str(uid_application(n)) for n in list(_builds_en_cours)}:
+            continue
+        try:
+            maison = os.open(os.path.join(CHILD_HOME, uid),
+                             os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+        except OSError:
+            continue
+        caches = []
+        try:
+            for relatif in CACHES_DE_BUILD:
+                parent, nom = _parent_du_cache(maison, relatif)
+                if parent is not None:
+                    caches.append((parent, nom, _taille_du_cache(parent, nom)))
+            total = sum(taille for _, _, taille in caches)
+            if total > CACHES_PLAFOND_OCTETS:
+                for parent, nom, taille in caches:
+                    if taille:
+                        shutil.rmtree(nom, dir_fd=parent, ignore_errors=True)
+                liberes[uid] = total
+        finally:
+            for parent, _, _ in caches:
+                os.close(parent)
+            os.close(maison)
+    return liberes
+
+
+def caches_tick(maintenant=None):
+    """Le tour du moniteur : une passe par jour, en arriere-plan, jamais
+    pendant un build. La premiere suit le demarrage du panneau."""
+    maintenant = maintenant or time.time()
+    if (_caches["en_cours"] or _builds_en_cours
+            or maintenant - _caches["dernier"] < CACHES_PERIODE):
+        return
+    _caches.update(en_cours=True, dernier=maintenant)
+
+    def _faire():
+        try:
+            liberes = vider_les_caches_de_build()
+            if liberes:
+                print(f"[app-manager] caches de build : {sum(liberes.values()) // (1024 * 1024)} "
+                      f"Mo liberes ({len(liberes)} dossier(s)).", flush=True)
+        except Exception as e:                                    # noqa: BLE001
+            print(f"[app-manager] caches de build : {e}", flush=True)
+        finally:
+            _caches["en_cours"] = False
+    threading.Thread(target=_faire, daemon=True, name="caches").start()
+
+
 def drop_privileges(nom=None):
     """Bascule le processus courant sur l'utilisateur non privilegie.
 
@@ -5451,6 +5609,11 @@ def monitor_tick():
     tenir_les_applications_par_defaut()
     apps = load()
     now = time.time()
+    # Les journaux de ce qui tourne restent sous leur plafond, en marche
+    # aussi (voir tourner_le_journal_en_marche).
+    for name in apps:
+        if is_running(name):
+            tourner_le_journal_en_marche(name)
     for name, a in apps.items():
         if not a.get("enabled") or is_running(name):
             continue
@@ -5639,6 +5802,11 @@ def start_monitor_thread():
                 dagster_tick()
             except Exception as e:
                 print(f"[app-manager] erreur dans la surveillance de Dagster : {e}", flush=True)
+            # Les caches de build trop gros, une fois par jour.
+            try:
+                caches_tick()
+            except Exception as e:
+                print(f"[app-manager] erreur dans le menage des caches : {e}", flush=True)
             # Les mises a jour automatiques, apres la sonde : une application
             # tout juste relancee n'a rien a mettre a jour.
             try:
@@ -12139,6 +12307,14 @@ def api_logs_stream(n):
         while True:
             envoye = False
             if os.path.exists(f):
+                # Un fichier qui rapetisse a tourne (tourner_le_journal_en_marche,
+                # rotate_log_if_needed) : on reprend a son debut, sinon on
+                # attendrait qu'il regrossisse jusqu'a l'ancienne position.
+                try:
+                    if os.path.getsize(f) < pos:
+                        pos = 0
+                except OSError:
+                    pos = 0
                 with open(f, errors="replace") as fh:
                     fh.seek(pos)
                     chunk = fh.read()

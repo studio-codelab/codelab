@@ -192,6 +192,10 @@ Sans lui, les réglages chiffrés deviennent illisibles.
   Messages lui est servie, pour cette tuile.
 - **Logos.** Seuls les PNG, JPEG et GIF sont acceptés (512 Ko au plus), reconnus à leur signature. Le
   SVG est refusé, parce qu'il peut porter du script.
+- **Le ménage ne suit aucun lien.** Le panneau vide en root les caches de build du dossier
+  personnel d'une application, qui lui appartient : chaque maillon s'ouvre sans suivre de lien et
+  l'effacement se fait par descripteur. Un lien posé à la place d'un cache (vers le projet d'une
+  voisine, vers les secrets) n'est jamais suivi.
 - **Mises à jour.** Pour savoir si une application est en retard sur son dépôt, le panneau lit les
   commits dans `.git` à la main : il ne lance jamais `git` dans un projet (la configuration du dépôt,
   écrite par le projet, lui ferait exécuter des commandes en root). Les objets se lisent sans suivre
