@@ -5,6 +5,7 @@
 #                             .gitignore, README, AGENTS.md + CLAUDE.md, modules
 #                             codelab_auth / codelab_web, base de donnees
 #     ... --sans-db            sans la base (--no-db)
+#     ... --sans-ouvrir        sans l'ouvrir dans VS Code (--no-open)
 #   codelab update [projet]   met un projet existant au niveau de la stack :
 #                             manuel de l'agent, CLAUDE.md, modules, .gitignore,
 #                             base -- sans toucher a ce que le projet a ecrit
@@ -16,8 +17,8 @@
 #     ... --guetter           (l'entrypoint) surveille, journalise, ecrit l'etat
 #   codelab help [commande]   l'aide (en anglais)
 #
-#   Outils plus fins, appeles par les precedents : db <nom> (la base seule),
-#   vscode-bases (les connexions SQLTools). Tout passe par le terminal.
+#   Outil plus fin, appele par les precedents : db <nom> (la base seule).
+#   Tout passe par le terminal.
 #
 # Une seule commande pour tout ce qui touche a un projet, plutot qu'un
 # executable par geste : la liste des sous-commandes se decouvre avec
@@ -53,7 +54,7 @@ FIN='<!-- codelab:fin -->'
 aide() {
   case "${1:-}" in
     create) cat <<'HELP'
-codelab create <name> [--no-db]
+codelab create <name> [--no-db] [--no-open]
 
   Creates /workspace/<name>, ready to work on:
     - a git repository, a .gitignore (.env first) and a README.md;
@@ -64,6 +65,8 @@ codelab create <name> [--no-db]
     - the project database (same name), backed up every day.
 
   --no-db     no database (update or db can create it later; --sans-db works too)
+  --no-open   run from a VS Code terminal, create opens the new project in a
+              new VS Code window; this keeps it closed (--sans-ouvrir too)
 
   The name: letters, digits, dashes and underscores, starting with a
   letter. It is the folder, the address (/name/) and the database name.
@@ -110,13 +113,6 @@ codelab db <name>
   its search_path (no effect if it exists). create and update call it.
 HELP
     ;;
-    vscode-bases) cat <<'HELP'
-codelab vscode-bases
-
-  Declares every project database in SQLTools (VS Code), each with its own
-  account. The workstation does it by itself every few minutes.
-HELP
-    ;;
     memory) cat <<'HELP'
 codelab memory
 
@@ -144,8 +140,7 @@ codelab -- the CodeLab project tool
                             or an agent keeps restarting)
   codelab help [command]    this help
 
-  Finer tools : codelab db <name> (the database only),
-                codelab vscode-bases (SQLTools connections).
+  Finer tool : codelab db <name> (the database only).
 
   Details of a command: codelab help create
 HELP
@@ -217,24 +212,43 @@ completer_gitignore() {
   done
 }
 
-# La base du projet et ses connexions SQLTools. Un echec ici ne fait pas
-# echouer create ni update : le projet est la, et la base se rattrape par
-# « codelab update » quand Postgres repond. Le sous-shell est voulu :
-# cmd_db sort par exit, qui arreterait sinon tout le script.
+# La base du projet. Un echec ici ne fait pas echouer create ni update : le
+# projet est la, et la base se rattrape par « codelab update » quand Postgres
+# repond. Le sous-shell est voulu : cmd_db sort par exit, qui arreterait sinon
+# tout le script.
 assurer_la_base() {
-  if ( cmd_db "$1" ); then
-    ( cmd_vscode_bases --discret ) >/dev/null 2>&1 || true
-  else
+  if ! ( cmd_db "$1" ); then
     echo "[codelab]   base \"$1\" non creee -- relance « codelab update » plus tard."
+  fi
+}
+
+# LE NOUVEAU PROJET, OUVERT DANS VS CODE. Vecu : « quand je fais un codelab
+# create dans vscode, une nouvelle page s'ouvre directement a la racine de la
+# nouvelle application ». Seulement depuis un terminal de VS Code :
+# VSCODE_IPC_HOOK_CLI y est la prise par laquelle la commande « code » parle a
+# la fenetre, et une session SSH ordinaire n'en a pas. Un echec (fenetre
+# fermee depuis, prise perimee) ne fait pas echouer create : le projet est la,
+# on dit comment l'ouvrir. timeout : une prise perimee ne laisse pas la
+# commande pendue. --sans-ouvrir pour un agent ou un script qui enchaine.
+ouvrir_dans_vscode() {
+  if [ -z "${VSCODE_IPC_HOOK_CLI:-}" ] || ! command -v code >/dev/null 2>&1; then
+    return 0
+  fi
+  if timeout 20 code --new-window "$1" >/dev/null 2>&1; then
+    echo "[codelab]   ouvert dans une nouvelle fenetre VS Code."
+  else
+    echo "[codelab]   pour l'ouvrir dans VS Code : code $1"
   fi
 }
 
 cmd_create() {
   projet=""
   avec_db=1
+  ouvrir=1
   for arg in "$@"; do
     case "$arg" in
       --sans-db|--no-db) avec_db=0 ;;
+      --sans-ouvrir|--no-open) ouvrir=0 ;;
       -*)   echo "codelab create: option inconnue \"$arg\"." >&2; exit 2 ;;
       *)    [ -z "$projet" ] || { usage; exit 2; }; projet="$arg" ;;
     esac
@@ -294,6 +308,9 @@ README
   echo "[codelab]   projet web    : cd $DOSSIER && npm create vite@latest ."
   echo "[codelab]   puis declare-le dans le panneau (Applications > Nouvelle application)."
   echo "[codelab]   apres une mise a jour de CodeLab : codelab update $projet"
+  if [ "$ouvrir" -eq 1 ]; then
+    ouvrir_dans_vscode "$DOSSIER"
+  fi
 }
 
 
@@ -351,81 +368,6 @@ cmd_db() {
   echo "[codelab] $(cat "$DEMANDES/$projet.fait" 2>/dev/null || echo "base \"$projet\" prete.")"
   echo "[codelab] dans le dossier du projet, psql et le code s'y connectent avec son compte ;"
   echo "[codelab] si le dossier porte un autre nom : CODELAB_DB=$projet dans son .env"
-}
-
-# ----------------------------- vscode-bases -----------------------------
-#
-# SQLTools (l'explorateur de bases de VS Code) lit ses connexions dans les
-# REGLAGES, contrairement a Database Client, qui les range sur le poste de
-# travail, hors de portee du serveur. On les declare donc dans les reglages
-# « machine » du serveur VS Code de ce conteneur (l'onglet « Remote » des
-# reglages) : ils valent pour tout dossier ouvert ici.
-#
-# Une connexion par base de projet, groupe « CodeLab », chacune avec SON
-# compte (~/.codelab-bases, tenu par le gardien des bases) : les bases de la
-# stack n'y sont pas, et aucune n'est ouverte avec le compte administrateur.
-# Pas de ~/.pgpass : le terminal n'a que le compte du projet ou il se trouve
-# (dev/bases-du-dossier.sh), pas ceux de tous les projets a la fois.
-#
-# Seul le groupe « CodeLab » est reecrit : une connexion ajoutee a la main
-# reste. Un fichier de reglages avec des commentaires (JSONC) n'est pas
-# touche -- on le dit, plutot que de le reecrire et perdre ce qu'il contient.
-cmd_vscode_bases() {
-  discret=""
-  [ "${1:-}" = "--discret" ] && discret=1
-  REGLAGES="${CODELAB_VSCODE_REGLAGES:-$HOME/.vscode-server/data/Machine/settings.json}"
-  BASES="${CODELAB_BASES_FICHIER:-$HOME/.codelab-bases}"
-  if [ ! -r "$BASES" ]; then
-    [ -n "$discret" ] || echo "codelab vscode-bases: $BASES absent -- le gardien des" \
-                             "bases ne l'a pas encore ecrit (Postgres injoignable ?)." >&2
-    return 1
-  fi
-  CODELAB_DISCRET="$discret" python3 - "$REGLAGES" "$BASES" <<'PYBASES'
-import json, os, sys
-chemin, fichier_bases = sys.argv[1], sys.argv[2]
-discret = bool(os.environ.get("CODELAB_DISCRET"))
-GROUPE = "CodeLab"
-hote = os.environ.get("PGHOST", "codelab-postgres")
-port = int(os.environ.get("PGPORT") or 5432)
-bases = []
-with open(fichier_bases, encoding="utf-8") as f:
-    for ligne in f:
-        morceaux = ligne.split()
-        if len(morceaux) == 2:
-            bases.append(tuple(morceaux))
-
-reglages = {}
-if os.path.exists(chemin):
-    try:
-        with open(chemin, encoding="utf-8") as f:
-            texte = f.read()
-        reglages = json.loads(texte) if texte.strip() else {}
-    except (OSError, ValueError):
-        print(f"[codelab] {chemin} contient des commentaires ou n'est pas du JSON : "
-              "connexions SQLTools non ecrites.", file=sys.stderr)
-        sys.exit(1)
-    if not isinstance(reglages, dict):
-        sys.exit(1)
-codelab = [{"name": b, "group": GROUPE, "driver": "PostgreSQL", "server": hote, "port": port,
-            "database": b, "username": b, "password": m, "previewLimit": 50}
-           for b, m in bases]
-avant = reglages.get("sqltools.connections")
-autres = [c for c in (avant if isinstance(avant, list) else [])
-          if not (isinstance(c, dict) and c.get("group") == GROUPE)]
-reglages["sqltools.connections"] = codelab + autres
-if reglages.get("sqltools.connections") == avant:
-    if not discret:
-        print(f"[codelab] SQLTools : {len(bases)} base(s), deja a jour.")
-    sys.exit(0)
-os.makedirs(os.path.dirname(chemin), exist_ok=True)
-tmp = chemin + ".codelab"
-with open(os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w", encoding="utf-8") as f:
-    json.dump(reglages, f, indent=2, ensure_ascii=False)
-    f.write("\n")
-os.chmod(tmp, 0o600)
-os.replace(tmp, chemin)
-print(f"[codelab] SQLTools : {len(bases)} base(s) declaree(s) dans {chemin}.")
-PYBASES
 }
 
 # ------------------------- la memoire du poste -------------------------
@@ -1050,7 +992,6 @@ case "${1:-}" in
   video)        shift; cmd_video "$@" ;;
   help|-h|--help|"") aide "${2:-}" ;;
   db)           shift; cmd_db "$@" ;;
-  vscode-bases) shift; cmd_vscode_bases "$@" ;;
   memory)       shift; cmd_memoire "$@" ;;
   *)
     echo "codelab: commande inconnue \"$1\"." >&2

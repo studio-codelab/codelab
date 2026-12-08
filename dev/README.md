@@ -54,14 +54,14 @@ leur nom (`codelab-postgres`, `codelab-app-manager`…).
 
 | Commande | Effet |
 |---|---|
-| `codelab create <nom>` | crée `/workspace/<nom>` : `git init`, `.gitignore` (`.env`, `node_modules/`, `vendor/`, `.dagster-venv/`, `dist/`, `build/`…), `README.md`, `AGENTS.md`, `CLAUDE.md`, `codelab_auth.py`, `codelab-auth.js`, `codelab_web.py`, `codelab-web.js`, et la base du projet |
+| `codelab create <nom>` | crée `/workspace/<nom>` : `git init`, `.gitignore` (`.env`, `node_modules/`, `vendor/`, `.dagster-venv/`, `dist/`, `build/`…), `README.md`, `AGENTS.md`, `CLAUDE.md`, `codelab_auth.py`, `codelab-auth.js`, `codelab_web.py`, `codelab-web.js`, et la base du projet. Lancée depuis le terminal de VS Code, ouvre le projet dans une nouvelle fenêtre, à sa racine |
 | `… --sans-db` (`--no-db`) | sans la base |
+| `… --sans-ouvrir` (`--no-open`) | sans ouvrir la fenêtre (un agent ou un script qui enchaîne) |
 | `codelab update [projet]` | remet un projet existant au niveau de la stack, sans rien effacer : réécrit le bloc du manuel dans `AGENTS.md`, pose `CLAUDE.md` s'il manque, ajoute les modules manquants et remplace ceux que git garde intacts (une copie modifiée reste), ajoute `.env` et `.dagster-venv/` au `.gitignore`, crée la base si elle manque. Sans nom : le projet du dossier courant |
 | `… --tous` (`--all`) | chaque projet de `/workspace` qui porte le manuel CodeLab |
 | `codelab video [projet]` | la vidéo de présentation, en un geste : pose `video/scenario.mjs` s'il manque (un tour automatique de l'application, sans rien à remplir), puis le joue dans Chromium, ajoute la voix off (Piper, en français, hors ligne), l'habille (`habillage.mjs` : titre animé, application dans une fenêtre sur fond vivant, sous-titres, carton de fin, musique composée sur place) et monte `video/presentation.mp4` et `video/affiche.jpg` avec ffmpeg. La première fois, installe d'abord ses outils (voir « Les outils de la vidéo »). Sans nom : le projet du dossier courant (le terminal de VS Code). Filmée par le hub, une application privée s'ouvre sans connexion, et démarre si elle est arrêtée (une adresse locale muette passe d'elle-même par le hub, et le panneau retrouve l'application par le dossier du projet, quel que soit son nom) : un laissez-passer de tournage obtenu avec `~/.codelab-tournage` (la clé que le poste recopie du panneau, `0600`). Une application qui montre encore son propre formulaire de connexion arrête le tournage avant de filmer : elle doit brancher `codelab_auth`. Voir les sections 9 et 14 du manuel |
 | `codelab help [commande]` | l'aide (en anglais) ; avec un nom, le détail de la commande ; `codelab` seul l'affiche aussi |
 | `codelab db <nom>` | la base seule : `<nom>`, son compte, son schéma `dagster` et le `search_path` (idempotent), par le gardien des bases ; appelée par `create` et `update` |
-| `codelab vscode-bases` | les connexions SQLTools (voir plus bas) ; appelée par `create`, `update` et le poste |
 
 Toutes les commandes passent par le terminal (SSH, ou celui de VS Code). Le hub reprend la liste dans
 *Paramètres > Aide* (administrateur).
@@ -76,7 +76,7 @@ ensuite `npm create vite@latest .`.
 ## Le cycle complet
 
 ```bash
-codelab create mon-projet
+codelab create mon-projet     # depuis VS Code : s'ouvre dans une nouvelle fenêtre
 cd /workspace/mon-projet
 codex                         # ou Claude Code, ou VS Code
 npm run build                 # vérifier que le build passe
@@ -122,7 +122,7 @@ code (le tien, ou celui d'un agent) n'a pas à pouvoir le faire.
 - **`codelab db <nom>`** demande la base au **gardien des bases** : un processus root du poste, seul à
   détenir le mot de passe administrateur, que les sessions ne peuvent pas lire. Il crée la base et
   son compte, puis met à jour `~/.codelab-bases` (le compte de chaque base de projet, lu par le
-  shell et SQLTools), au démarrage, toutes les cinq minutes et après chaque création.
+  shell), au démarrage, toutes les cinq minutes et après chaque création.
 - **Pour explorer une base de la stack**, passe par le serveur (`docker exec codelab-postgres psql -U
   codelab -d dagster`), pas par le poste.
 
@@ -130,22 +130,15 @@ code (le tien, ou celui d'un agent) n'a pas à pouvoir le faire.
 
 - **Extensions conservées** : `~/.vscode-server` est monté depuis l'hôte. Supprime-le de temps en
   temps, il garde une copie par version.
-- **SQLTools** (`mtxr.sqltools` et son pilote PostgreSQL) est installé d'office, **connexions
-  comprises** : chaque base du serveur y apparaît, dans le groupe « CodeLab », pour n'importe quel
-  projet ouvert. Rien à créer à la main.
-  - Chaque connexion utilise le **compte de sa base**, jamais l'administrateur ; les bases de la
-    stack (`dagster`, `codelab`) n'y sont pas.
-  - Les connexions sont déclarées dans les réglages *Remote* du serveur VS Code
-    (`~/.vscode-server/data/Machine/settings.json`, en `0600`), au démarrage puis toutes les cinq
-    minutes, et aussitôt après `codelab create`, `codelab update` ou `codelab db`. `codelab vscode-bases` les met
-    à jour à la demande.
-  - Seul le groupe « CodeLab » est réécrit : une connexion ajoutée à la main reste. Un fichier de
-    réglages avec des commentaires n'est pas touché (la commande le signale).
-  - Au premier usage, SQLTools propose d'installer la bibliothèque `pg` : accepte.
-- **Database Client** (`cweijan.vscode-database-client2`) reste installé, pour Redis notamment. Il
-  range ses connexions sur ton poste, hors de portée du serveur : elles se créent à la main (hôte
-  `codelab-postgres` ; depuis le dossier du projet, utilisateur `echo $PGUSER`, mot de passe
-  `echo $PGPASSWORD`).
+- **Database Client** (`cweijan.vscode-database-client2`, et son module JDBC pour les autres bases)
+  est installé d'office, pour Postgres et Redis. Il range ses connexions sur ton poste, hors de
+  portée du serveur : elles se créent à la main (hôte `codelab-postgres` ; depuis le dossier du
+  projet, utilisateur `echo $PGUSER`, mot de passe `echo $PGPASSWORD`).
+- **SQLTools n'est plus installé**, ni recommandé. Les connexions qu'une version précédente déclarait
+  pour lui dans les réglages *Remote* du serveur VS Code (groupe « CodeLab », mots de passe compris)
+  en partent au démarrage du poste ; une connexion ajoutée à la main reste. S'il est encore
+  installé, il se désinstalle d'un clic dans VS Code : le poste ne retire jamais une extension
+  lui-même.
 - **D'autres extensions** : `CODELAB_VSCODE_EXTENSIONS` dans le compose, séparées par des espaces.
 - **Codex**
   - Connexion avec un compte ChatGPT : `codex login`, ou `printenv OPENAI_API_KEY | codex login --with-api-key`.
