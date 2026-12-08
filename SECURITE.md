@@ -411,8 +411,7 @@ Sans lui, les réglages chiffrés deviennent illisibles.
   les projets dans un même processus : le code d'un job peut donc atteindre toutes les bases. C'est
   la limite du cloisonnement des bases ; Dagster reste réservé à l'administrateur.
 - **Dans le poste de développement, tu peux écrire le code de tous les projets.** Le terminal n'a
-  que le compte du projet ouvert, et SQLTools ouvre chaque base avec son propre compte ; mais rien
-  n'empêche de lire volontairement le compte d'un autre projet (`~/.codelab-bases`), ni
+  que le compte du projet ouvert ; mais rien n'empêche de lire volontairement le compte d'un autre projet (`~/.codelab-bases`), ni
   d'utiliser la clé de tournage (`~/.codelab-tournage`) pour filmer une application privée. Le cloisonnement
   y est un garde-fou contre l'erreur, pas une barrière contre toi-même.
 

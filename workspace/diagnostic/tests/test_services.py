@@ -150,8 +150,9 @@ def test_l_aide_liste_chaque_commande_et_le_hub_aussi(tmp_path):
     personne ne la trouve. Vecu : « retire codelab aide, ne garde que codelab
     help », puis « garde que la version anglaise de codelab help »."""
     commandes = _commandes_de_l_outil()
-    assert {"create", "update", "video", "help", "db", "vscode-bases"} <= commandes
+    assert {"create", "update", "video", "help", "db"} <= commandes
     assert "aide" not in commandes
+    assert "vscode-bases" not in commandes, "SQLTools est retire, ses connexions aussi"
     aide, _ = _lancer_codelab(tmp_path, ["help"])
     seul, _ = _lancer_codelab(tmp_path, [])
     assert aide.returncode == seul.returncode == 0
@@ -1715,16 +1716,17 @@ def test_l_extension_postgresql_est_recommandee_sans_ecraser_le_reste(tmp_path):
     ws = tmp_path / "ws"
     (ws / ".vscode").mkdir(parents=True)
     fichier = ws / ".vscode" / "extensions.json"
-    # L'ancienne recommandation (extension PostgreSQL) est remplacee.
-    fichier.write_text('{"recommendations": ["ms-python.python", "ms-ossdata.vscode-pgsql"], '
-                       '"autre": 1}')
+    # Les anciennes recommandations (l'extension PostgreSQL, puis SQLTools)
+    # partent ; celle de l'utilisateur reste.
+    fichier.write_text('{"recommendations": ["ms-python.python", "ms-ossdata.vscode-pgsql", '
+                       '"mtxr.sqltools", "mtxr.sqltools-driver-pg"], "autre": 1}')
     script = (f'set -e\nSSH_USER=personne\nVSCODE_SERVER_DIR="{tmp_path}/vs"\n'
               f'WORKSPACE_DIR="{ws}"\n' + bloc)
     for _ in range(2):   # idempotent : pas de doublon au redemarrage
         subprocess.run(["bash", "-c", script], check=True, timeout=30)
     contenu = json.loads(fichier.read_text())
-    assert contenu == {"recommendations": ["ms-python.python", "mtxr.sqltools", "mtxr.sqltools-driver-pg",
-                                           "cweijan.vscode-database-client2", "cweijan.dbclient-jdbc"],
+    assert contenu == {"recommendations": ["ms-python.python", "cweijan.vscode-database-client2",
+                                           "cweijan.dbclient-jdbc"],
                        "autre": 1}
     # Un fichier JSONC (avec commentaires) est laisse tel quel.
     fichier.write_text('// a moi\n{"recommendations": []}')
@@ -1742,47 +1744,68 @@ def test_l_extension_postgresql_s_installe_une_fois_sous_le_compte_vscode():
     assert 'ls -d "$VSCODE_SERVER_DIR/extensions/$ext_min-"*' in source
     assert "-mmin -60" in source
     for chemin in _composes():
-        assert ('CODELAB_VSCODE_EXTENSIONS: "mtxr.sqltools mtxr.sqltools-driver-pg '
-                'cweijan.vscode-database-client2 cweijan.dbclient-jdbc"') in open(
-            chemin, encoding="utf-8").read(), chemin
+        assert ('CODELAB_VSCODE_EXTENSIONS: "cweijan.vscode-database-client2 '
+                'cweijan.dbclient-jdbc"') in open(chemin, encoding="utf-8").read(), chemin
 
 
 
 
-def test_chaque_base_apparait_dans_sqltools_sans_rien_creer(tmp_path):
-    """SQLTools lit ses connexions dans les reglages : « codelab vscode-bases »
-    y declare chaque base de projet (groupe CodeLab), CHACUNE AVEC SON COMPTE
-    (~/.codelab-bases, tenu par le gardien des bases), garde les connexions
-    ajoutees a la main, et ne touche pas un fichier a commentaires."""
+def _oublier_les_connexions_sqltools(chemin):
+    """Le programme d'oublier_les_connexions_sqltools (dev/entrypoint.sh),
+    joue tel quel sur un fichier de reglages."""
     import subprocess
-    bases = tmp_path / "bases"
-    bases.write_text("recettes mdpR\ncarnet mdpC\n")
+    source = open(os.path.join(_racine_depot(), "dev", "entrypoint.sh"), encoding="utf-8").read()
+    programme = source.split("<<'PYSQLTOOLS'\n")[1].split("\nPYSQLTOOLS\n")[0]
+    return subprocess.run(["python3", "-", str(chemin)], input=programme, text=True,
+                          capture_output=True, timeout=30)
+
+
+def test_sqltools_n_est_plus_installe_et_ses_connexions_partent(tmp_path):
+    """Vecu : « Retire l'extension SQL Tools des extensions VSCode ». Le poste
+    ne l'installe plus, et les connexions qu'une version precedente declarait
+    dans les reglages de la machine (groupe « CodeLab », MOT DE PASSE de
+    chaque base compris) en partent au demarrage. Une connexion ajoutee a la
+    main reste ; un fichier a commentaires n'est pas touche ; rien a faire,
+    rien n'est reecrit."""
+    source, bloc = _bloc_extensions_vscode(tmp_path)
+    voulues = bloc.split('VSCODE_EXTENSIONS="${CODELAB_VSCODE_EXTENSIONS-')[1].split("}")[0]
+    assert "sqltools" not in voulues
+    retirees = bloc.split('VSCODE_EXTENSIONS_RETIREES="')[1].split('"')[0].split()
+    assert {"mtxr.sqltools", "mtxr.sqltools-driver-pg"} <= set(retirees)
+    # Le gardien des bases ne les declare plus nulle part.
+    assert "vscode-bases" not in source
+    # Avant sshd, donc avant que VS Code ne relise ses reglages.
+    assert source.index("oublier_les_connexions_sqltools || true") < source.index('exec "$@"')
+
     reglages = tmp_path / "Machine" / "settings.json"
     reglages.parent.mkdir()
     reglages.write_text(json.dumps({"editor.fontSize": 14, "sqltools.connections": [
         {"name": "perso", "driver": "PostgreSQL"},
-        {"name": "ancienne", "group": "CodeLab", "driver": "PostgreSQL"}]}))
-    env = {"PATH": "/usr/bin:/bin", "HOME": str(tmp_path),
-           "CODELAB_VSCODE_REGLAGES": str(reglages), "CODELAB_BASES_FICHIER": str(bases)}
-    commande = ["sh", os.path.join(_racine_depot(), "dev", "codelab"), "vscode-bases"]
-    subprocess.run(commande, env=env, check=True, timeout=30)
+        {"name": "recettes", "group": "CodeLab", "password": "mdpR"},
+        {"name": "carnet", "group": "CodeLab", "password": "mdpC"}]}))
+    r = _oublier_les_connexions_sqltools(reglages)
+    assert r.returncode == 0, r.stderr
+    assert "2 connexion(s)" in r.stdout
     d = json.loads(reglages.read_text())
-    assert d["editor.fontSize"] == 14
-    assert [(c["name"], c.get("group")) for c in d["sqltools.connections"]] == [
-        ("recettes", "CodeLab"), ("carnet", "CodeLab"), ("perso", None)]
-    c = d["sqltools.connections"][1]
-    assert c["driver"] == "PostgreSQL" and c["server"] == "codelab-postgres" and c["database"] == "carnet"
-    # Le compte de la base, jamais l'administrateur.
-    assert c["username"] == "carnet" and c["password"] == "mdpC"
-    assert stat.S_IMODE(os.stat(reglages).st_mode) == 0o600
-    assert not (tmp_path / ".pgpass").exists(), "le terminal n'a que le compte du projet ouvert"
-    # Un fichier avec des commentaires reste tel quel.
-    reglages.write_text("// a moi\n{}")
-    r = subprocess.run(commande, env=env, timeout=30, capture_output=True, text=True)
-    assert r.returncode != 0 and reglages.read_text() == "// a moi\n{}"
-    # Le gardien des bases du poste les tient a jour, et apres « codelab db ».
-    source = open(os.path.join(_racine_depot(), "dev", "entrypoint.sh"), encoding="utf-8").read()
-    assert "codelab vscode-bases --discret" in source and "ecrire_les_bases_du_poste || true" in source
+    assert d == {"editor.fontSize": 14, "sqltools.connections": [{"name": "perso",
+                                                                 "driver": "PostgreSQL"}]}
+    assert "mdp" not in reglages.read_text()
+    assert stat.S_IMODE(reglages.stat().st_mode) == 0o600
+    # Rien a faire : le fichier n'est pas reecrit.
+    avant = reglages.stat().st_mtime_ns
+    assert _oublier_les_connexions_sqltools(reglages).stdout == ""
+    assert reglages.stat().st_mtime_ns == avant
+    # Seulement celles de CodeLab : la cle part avec elles.
+    reglages.write_text(json.dumps({"sqltools.connections": [{"name": "a", "group": "CodeLab"}]}))
+    _oublier_les_connexions_sqltools(reglages)
+    assert json.loads(reglages.read_text()) == {}
+    # Un fichier a commentaires, ou absent, reste tel quel.
+    reglages.write_text('// a moi\n{"sqltools.connections": [{"group": "CodeLab"}]}')
+    assert _oublier_les_connexions_sqltools(reglages).returncode == 0
+    assert reglages.read_text().startswith("// a moi")
+    absent = tmp_path / "rien" / "settings.json"
+    assert _oublier_les_connexions_sqltools(absent).returncode == 0
+    assert not absent.exists()
 
 
 # ---------- la memoire du poste : VS Code plus leger, les manques guettes ----------
@@ -1921,7 +1944,7 @@ def test_vscode_n_epie_plus_les_conversations_des_agents(tmp_path):
     assert d["files.watcherExclude"]["**/.git/objects/**"] is True
     assert d["search.exclude"]["**/node_modules"] is True
     assert d["typescript.tsserver.maxTsServerMemory"] == 768
-    # Le fichier porte aussi les comptes des bases (codelab vscode-bases) : 0600.
+    # Des reglages peuvent porter des secrets : 0600.
     assert stat.S_IMODE(reglages.stat().st_mode) == 0o600
     # Un reglage de l'utilisateur n'est jamais change ; le reste s'ajoute.
     reglages.write_text(json.dumps({"files.watcherExclude": {"**/tmp/**": True},
