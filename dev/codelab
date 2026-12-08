@@ -5,6 +5,7 @@
 #                             .gitignore, README, AGENTS.md + CLAUDE.md, modules
 #                             codelab_auth / codelab_web, base de donnees
 #     ... --sans-db            sans la base (--no-db)
+#     ... --sans-ouvrir        sans l'ouvrir dans VS Code (--no-open)
 #   codelab update [projet]   met un projet existant au niveau de la stack :
 #                             manuel de l'agent, CLAUDE.md, modules, .gitignore,
 #                             base -- sans toucher a ce que le projet a ecrit
@@ -53,7 +54,7 @@ FIN='<!-- codelab:fin -->'
 aide() {
   case "${1:-}" in
     create) cat <<'HELP'
-codelab create <name> [--no-db]
+codelab create <name> [--no-db] [--no-open]
 
   Creates /workspace/<name>, ready to work on:
     - a git repository, a .gitignore (.env first) and a README.md;
@@ -64,6 +65,8 @@ codelab create <name> [--no-db]
     - the project database (same name), backed up every day.
 
   --no-db     no database (update or db can create it later; --sans-db works too)
+  --no-open   run from a VS Code terminal, create opens the new project in a
+              new VS Code window; this keeps it closed (--sans-ouvrir too)
 
   The name: letters, digits, dashes and underscores, starting with a
   letter. It is the folder, the address (/name/) and the database name.
@@ -219,12 +222,33 @@ assurer_la_base() {
   fi
 }
 
+# LE NOUVEAU PROJET, OUVERT DANS VS CODE. Vecu : « quand je fais un codelab
+# create dans vscode, une nouvelle page s'ouvre directement a la racine de la
+# nouvelle application ». Seulement depuis un terminal de VS Code :
+# VSCODE_IPC_HOOK_CLI y est la prise par laquelle la commande « code » parle a
+# la fenetre, et une session SSH ordinaire n'en a pas. Un echec (fenetre
+# fermee depuis, prise perimee) ne fait pas echouer create : le projet est la,
+# on dit comment l'ouvrir. timeout : une prise perimee ne laisse pas la
+# commande pendue. --sans-ouvrir pour un agent ou un script qui enchaine.
+ouvrir_dans_vscode() {
+  if [ -z "${VSCODE_IPC_HOOK_CLI:-}" ] || ! command -v code >/dev/null 2>&1; then
+    return 0
+  fi
+  if timeout 20 code --new-window "$1" >/dev/null 2>&1; then
+    echo "[codelab]   ouvert dans une nouvelle fenetre VS Code."
+  else
+    echo "[codelab]   pour l'ouvrir dans VS Code : code $1"
+  fi
+}
+
 cmd_create() {
   projet=""
   avec_db=1
+  ouvrir=1
   for arg in "$@"; do
     case "$arg" in
       --sans-db|--no-db) avec_db=0 ;;
+      --sans-ouvrir|--no-open) ouvrir=0 ;;
       -*)   echo "codelab create: option inconnue \"$arg\"." >&2; exit 2 ;;
       *)    [ -z "$projet" ] || { usage; exit 2; }; projet="$arg" ;;
     esac
@@ -284,6 +308,9 @@ README
   echo "[codelab]   projet web    : cd $DOSSIER && npm create vite@latest ."
   echo "[codelab]   puis declare-le dans le panneau (Applications > Nouvelle application)."
   echo "[codelab]   apres une mise a jour de CodeLab : codelab update $projet"
+  if [ "$ouvrir" -eq 1 ]; then
+    ouvrir_dans_vscode "$DOSSIER"
+  fi
 }
 
 

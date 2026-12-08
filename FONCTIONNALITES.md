@@ -597,7 +597,7 @@ plus tard.
 
 | Commande | Effet |
 |---|---|
-| `codelab create <nom> [--sans-db]` | crée le projet complet : dossier, git, `.gitignore`, `README.md`, `AGENTS.md`, `CLAUDE.md`, les modules `codelab_auth` et `codelab_web`, et sa base de données |
+| `codelab create <nom> [--sans-db]` | crée le projet complet : dossier, git, `.gitignore`, `README.md`, `AGENTS.md`, `CLAUDE.md`, les modules `codelab_auth` et `codelab_web`, et sa base de données ; depuis le terminal de VS Code, l'ouvre dans une nouvelle fenêtre, à sa racine (`--sans-ouvrir` pour s'en passer) |
 | `codelab update [projet] [--tous]` | met un projet existant à jour (manuel de l'agent, `CLAUDE.md`, modules, `.gitignore`, base) sans rien effacer ; `--tous` pour chaque projet, à lancer après une mise à jour de CodeLab |
 | `codelab video [projet]` | la vidéo de présentation, en un geste depuis le terminal de VS Code : pose au besoin un scénario (`video/scenario.mjs`, un tour automatique de l'application, rien à remplir), le joue dans Chromium, ajoute une voix off française et l'habille comme une pub (titre animé, application dans une fenêtre sur fond vivant, sous-titres, carton de fin, musique composée sur place) dans `video/presentation.mp4` |
 | `codelab memory` | quand VS Code ou un agent redémarre sans cesse : le plafond mémoire du poste, l'utilisé et le pic, les processus tués faute de mémoire (et quand), les plus gros consommateurs par famille (VS Code, Claude Code, Codex, serveurs de langage…) |

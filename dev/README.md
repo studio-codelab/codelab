@@ -54,8 +54,9 @@ leur nom (`codelab-postgres`, `codelab-app-manager`…).
 
 | Commande | Effet |
 |---|---|
-| `codelab create <nom>` | crée `/workspace/<nom>` : `git init`, `.gitignore` (`.env`, `node_modules/`, `vendor/`, `.dagster-venv/`, `dist/`, `build/`…), `README.md`, `AGENTS.md`, `CLAUDE.md`, `codelab_auth.py`, `codelab-auth.js`, `codelab_web.py`, `codelab-web.js`, et la base du projet |
+| `codelab create <nom>` | crée `/workspace/<nom>` : `git init`, `.gitignore` (`.env`, `node_modules/`, `vendor/`, `.dagster-venv/`, `dist/`, `build/`…), `README.md`, `AGENTS.md`, `CLAUDE.md`, `codelab_auth.py`, `codelab-auth.js`, `codelab_web.py`, `codelab-web.js`, et la base du projet. Lancée depuis le terminal de VS Code, ouvre le projet dans une nouvelle fenêtre, à sa racine |
 | `… --sans-db` (`--no-db`) | sans la base |
+| `… --sans-ouvrir` (`--no-open`) | sans ouvrir la fenêtre (un agent ou un script qui enchaîne) |
 | `codelab update [projet]` | remet un projet existant au niveau de la stack, sans rien effacer : réécrit le bloc du manuel dans `AGENTS.md`, pose `CLAUDE.md` s'il manque, ajoute les modules manquants et remplace ceux que git garde intacts (une copie modifiée reste), ajoute `.env` et `.dagster-venv/` au `.gitignore`, crée la base si elle manque. Sans nom : le projet du dossier courant |
 | `… --tous` (`--all`) | chaque projet de `/workspace` qui porte le manuel CodeLab |
 | `codelab video [projet]` | la vidéo de présentation, en un geste : pose `video/scenario.mjs` s'il manque (un tour automatique de l'application, sans rien à remplir), puis le joue dans Chromium, ajoute la voix off (Piper, en français, hors ligne), l'habille (`habillage.mjs` : titre animé, application dans une fenêtre sur fond vivant, sous-titres, carton de fin, musique composée sur place) et monte `video/presentation.mp4` et `video/affiche.jpg` avec ffmpeg. La première fois, installe d'abord ses outils (voir « Les outils de la vidéo »). Sans nom : le projet du dossier courant (le terminal de VS Code). Filmée par le hub, une application privée s'ouvre sans connexion, et démarre si elle est arrêtée (une adresse locale muette passe d'elle-même par le hub, et le panneau retrouve l'application par le dossier du projet, quel que soit son nom) : un laissez-passer de tournage obtenu avec `~/.codelab-tournage` (la clé que le poste recopie du panneau, `0600`). Une application qui montre encore son propre formulaire de connexion arrête le tournage avant de filmer : elle doit brancher `codelab_auth`. Voir les sections 9 et 14 du manuel |
@@ -75,7 +76,7 @@ ensuite `npm create vite@latest .`.
 ## Le cycle complet
 
 ```bash
-codelab create mon-projet
+codelab create mon-projet     # depuis VS Code : s'ouvre dans une nouvelle fenêtre
 cd /workspace/mon-projet
 codex                         # ou Claude Code, ou VS Code
 npm run build                 # vérifier que le build passe

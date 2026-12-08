@@ -211,6 +211,10 @@ def _lancer_codelab(tmp_path, args, env_sup=None):
     manuel.write_text("# Manuel CodeLab\n")
 
     env = dict(os.environ)
+    # Lancee depuis un terminal de VS Code, la suite ouvrirait une fenetre
+    # par « codelab create » (ouvrir_dans_vscode) : un test qui le veut
+    # passe sa propre prise.
+    env.pop("VSCODE_IPC_HOOK_CLI", None)
     env.update({"CODELAB_WORKSPACE": str(espace),
                 "CODELAB_AGENTS_SOURCE": str(manuel),
                 "HOME": str(tmp_path / "home")})

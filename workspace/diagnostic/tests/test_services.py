@@ -55,6 +55,44 @@ def test_create_sans_gardien_des_bases_cree_quand_meme_le_projet(tmp_path):
     assert r.returncode == 1 and "codelab update carnet" in r.stderr
 
 
+def test_create_ouvre_le_projet_dans_une_nouvelle_fenetre_vs_code(tmp_path):
+    """Vecu : « quand je fais un codelab create dans vscode, une nouvelle page
+    s'ouvre directement a la racine de la nouvelle application ». Depuis un
+    terminal de VS Code (sa prise VSCODE_IPC_HOOK_CLI), create ouvre le
+    dossier dans une nouvelle fenetre ; ailleurs, ou avec --sans-ouvrir, rien.
+    Une fenetre injoignable ne fait pas echouer la creation."""
+    outils = tmp_path / "bin"
+    outils.mkdir()
+    appels = tmp_path / "appels"
+    code = outils / "code"
+    code.write_text("#!/bin/sh\nprintf '%s\\n' \"$*\" >> \"" + str(appels) + "\"\n"
+                    'exit "${FAUX_CODE_SORTIE:-0}"\n')
+    code.chmod(0o755)
+    chemin = f"{outils}:{os.environ.get('PATH', '/usr/bin:/bin')}"
+    vscode = {"PATH": chemin, "VSCODE_IPC_HOOK_CLI": str(tmp_path / "prise.sock")}
+
+    r, espace = _lancer_codelab(tmp_path, ["create", "cave", "--sans-db"], vscode)
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert appels.read_text().splitlines() == [f"--new-window {espace / 'cave'}"]
+    assert "nouvelle fenetre VS Code" in r.stdout
+
+    # Une session SSH ordinaire : pas de prise, pas de fenetre.
+    appels.unlink()
+    r, _ = _lancer_codelab(tmp_path, ["create", "cellier", "--sans-db"], {"PATH": chemin})
+    assert r.returncode == 0 and not appels.exists()
+    # Un agent ou un script qui enchaine : --sans-ouvrir (--no-open).
+    for option, nom in (("--sans-ouvrir", "grenier"), ("--no-open", "remise")):
+        r, _ = _lancer_codelab(tmp_path, ["create", nom, "--sans-db", option], vscode)
+        assert r.returncode == 0 and not appels.exists(), option
+    # La fenetre ne repond plus : le projet est la quand meme, et create dit
+    # comment l'ouvrir.
+    r, espace = _lancer_codelab(tmp_path, ["create", "atelier", "--sans-db"],
+                                dict(vscode, FAUX_CODE_SORTIE="1"))
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert (espace / "atelier" / "AGENTS.md").exists()
+    assert f"code {espace / 'atelier'}" in r.stdout
+
+
 def test_codelab_update_met_a_jour_sans_rien_effacer(tmp_path):
     """Un vieux projet : son AGENTS.md sans bloc, son CLAUDE.md, un module
     modifie a la main, un .gitignore sans .env. Tout ce qu'il a ecrit reste ;
