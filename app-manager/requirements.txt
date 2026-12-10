@@ -7,4 +7,4 @@ qrcode==8.2
 webauthn==3.0.1
 psycopg[binary]==3.3.9
 pytest==9.2.0
-cryptography==50.0.2
+cryptography==51.0.1
