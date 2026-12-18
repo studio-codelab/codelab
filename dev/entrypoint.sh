@@ -428,10 +428,6 @@ fi
 #
 # Des extensions font partie du poste : parcourir les bases, lancer une
 # requete, lire un schema, sans quitter VS Code.
-#   - SQLTools et son pilote PostgreSQL (mtxr.sqltools,
-#     mtxr.sqltools-driver-pg) : ses connexions vivent dans les reglages,
-#     on les y declare donc d'office -- chaque base du serveur, sans rien
-#     creer a la main (voir « les bases dans SQLTools », plus bas) ;
 #   - Database Client (cweijan.vscode-database-client2), qui parle
 #     nativement a Postgres et Redis, mais range ses connexions sur le poste
 #     de travail : elles se creent a la main ;
@@ -450,11 +446,15 @@ fi
 #   2. la RECOMMANDATION dans /workspace/.vscode/extensions.json, pour
 #      qu'un poste qui ouvre le dossier la propose meme si l'installation
 #      automatique n'a pas pu se faire (pas de reseau, serveur neuf).
-VSCODE_EXTENSIONS="${CODELAB_VSCODE_EXTENSIONS-mtxr.sqltools mtxr.sqltools-driver-pg cweijan.vscode-database-client2 cweijan.dbclient-jdbc}"
-# Recommandees par une version precedente et remplacees depuis : retirees de
-# extensions.json. Rien n'est desinstalle -- une extension deja installee se
+VSCODE_EXTENSIONS="${CODELAB_VSCODE_EXTENSIONS-cweijan.vscode-database-client2 cweijan.dbclient-jdbc}"
+# Recommandees par une version precedente et retirees depuis : elles partent
+# de extensions.json. Rien n'est desinstalle -- une extension deja installee se
 # retire d'un clic, et c'est a son utilisateur de le decider.
-VSCODE_EXTENSIONS_RETIREES="ms-ossdata.vscode-pgsql"
+#   - ms-ossdata.vscode-pgsql, remplacee par SQLTools ;
+#   - SQLTools (mtxr.sqltools, mtxr.sqltools-driver-pg), retiree a son tour.
+#     Vecu : « Retire l'extension SQL Tools des extensions VSCode ». Ses
+#     connexions partent aussi (voir oublier_les_connexions_sqltools).
+VSCODE_EXTENSIONS_RETIREES="ms-ossdata.vscode-pgsql mtxr.sqltools mtxr.sqltools-driver-pg"
 
 if [ -n "$VSCODE_EXTENSIONS" ]; then
 CODELAB_RETIREES="$VSCODE_EXTENSIONS_RETIREES" \
@@ -489,6 +489,48 @@ with open(chemin, "w", encoding="utf-8") as f:
 print(f"[codelab-dev] {chemin} : recommandations mises a jour.")
 PYRECO
 chown -R "$SSH_USER" "$WORKSPACE_DIR/.vscode" 2>/dev/null || true
+fi
+
+# LES CONNEXIONS QUE SQLTOOLS TENAIT. Une version precedente declarait chaque
+# base de projet dans les reglages de la machine (data/Machine/settings.json,
+# groupe « CodeLab »), MOT DE PASSE COMPRIS. SQLTools retire, ces mots de passe
+# n'y servent plus a rien : le groupe « CodeLab » part, une connexion ajoutee
+# a la main reste. Meme prudence que regler_vscode_pour_la_memoire, plus bas :
+# sous le compte des sessions, en 0600, et un fichier a commentaires (JSONC)
+# n'est pas touche. Rien a faire, rien n'est reecrit.
+# Reprise d'une version precedente : pourra partir quand toutes les
+# installations auront demarre une fois avec celle-ci.
+oublier_les_connexions_sqltools() {
+    runuser -u "$SSH_USER" -- python3 - "$VSCODE_SERVER_DIR/data/Machine/settings.json" <<'PYSQLTOOLS'
+import json, os, sys
+chemin = sys.argv[1]
+try:
+    with open(chemin, encoding="utf-8") as f:
+        reglages = json.loads(f.read() or "{}")
+except (OSError, ValueError):
+    sys.exit(0)                         # absent, JSONC ou illisible : rien a faire
+if not isinstance(reglages, dict) or not isinstance(reglages.get("sqltools.connections"), list):
+    sys.exit(0)
+avant = reglages["sqltools.connections"]
+gardees = [c for c in avant if not (isinstance(c, dict) and c.get("group") == "CodeLab")]
+if len(gardees) == len(avant):
+    sys.exit(0)
+if gardees:
+    reglages["sqltools.connections"] = gardees
+else:
+    del reglages["sqltools.connections"]
+tmp = chemin + ".codelab"
+with open(os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w", encoding="utf-8") as f:
+    json.dump(reglages, f, indent=2, ensure_ascii=False)
+    f.write("\n")
+os.chmod(tmp, 0o600)
+os.replace(tmp, chemin)
+print(f"[codelab-dev] VS Code : {len(avant) - len(gardees)} connexion(s) SQLTools de CodeLab "
+      "retiree(s) des reglages.")
+PYSQLTOOLS
+}
+if [ -d "$VSCODE_SERVER_DIR" ]; then
+    oublier_les_connexions_sqltools || true
 fi
 
 # Le binaire du serveur VS Code : l'emplacement a change entre versions.
@@ -555,8 +597,9 @@ fi
 #    - typescript.tsserver.maxTsServerMemory : 768 Mo au lieu de 3 072. Au-dela
 #      VS Code relance le seul serveur TypeScript ; sans borne, il pouvait
 #      grossir jusqu'au plafond du conteneur et faire tuer autre chose.
-#    Ecrit sous le compte des sessions (runuser), en 0600 comme le fait
-#    « codelab vscode-bases » : ce fichier porte aussi les comptes des bases.
+#    Ecrit sous le compte des sessions (runuser), en 0600 : des reglages
+#    peuvent porter des secrets (une version precedente y ecrivait les
+#    comptes des bases, voir oublier_les_connexions_sqltools).
 # 2. LE GUETTEUR (« codelab memory --guetter », sous le compte des sessions :
 #    il ne fait que lire /sys et /proc) : chaque processus tue faute de
 #    memoire s'ecrit dans « docker logs codelab-dev », avec les plus gros
@@ -934,9 +977,9 @@ configure_pg_profile || echo "[codelab-dev] identifiants Postgres non pre-rempli
 #
 #   1. LES COMPTES DES PROJETS. Pour chaque base de projet, son mot de passe
 #      (derive de la cle, voir postgres/proteger-base.sql) va dans
-#      ~/.codelab-bases, que lisent le crochet des shells (le compte du
-#      projet ou l'on se trouve, et lui seul) et SQLTools. Au demarrage,
-#      toutes les cinq minutes, et apres chaque creation. Ni la base
+#      ~/.codelab-bases, que lit le crochet des shells (le compte du projet
+#      ou l'on se trouve, et lui seul). Au demarrage, toutes les cinq
+#      minutes, et apres chaque creation. Ni la base
 #      d'instance de Dagster, ni celle du panneau.
 #   2. « codelab db <nom> ». Une session ne peut plus creer de base elle-meme :
 #      elle depose une demande dans $BASES_DEMANDES, le gardien la cree avec
@@ -968,8 +1011,6 @@ ecrire_les_bases_du_poste() {
     done | runuser -u "$SSH_USER" -- sh -c 'umask 077
         cat > "$HOME/.codelab-bases.tmp" && mv -f "$HOME/.codelab-bases.tmp" "$HOME/.codelab-bases"' \
         || return 1
-    runuser -u "$SSH_USER" -- env HOME="/home/$SSH_USER" PGHOST="${PGHOST:-codelab-postgres}" \
-        PGPORT="${PGPORT:-5432}" codelab vscode-bases --discret >/dev/null 2>&1 || true
 }
 
 # LA CLE DES LAISSEZ-PASSER DE TOURNAGE (« codelab video », voir « le

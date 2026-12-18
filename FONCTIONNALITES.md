@@ -578,13 +578,10 @@ plus tard.
   redémarre, l'agent s'arrête) s'inscrit dans `docker logs codelab-dev` avec les plus gros
   consommateurs, et dans la sonde « mémoire du poste » du Diagnostic ; `codelab memory` en fait le
   relevé à la demande.
-- **Les bases dans VS Code, sans rien créer** : SQLTools est installé d'office, et chaque base du
-  serveur y apparaît déjà (groupe « CodeLab »), chacune avec son propre compte, pour n'importe quel
-  projet ouvert ; une base créée par `codelab create` ou `codelab update` s'y ajoute aussitôt.
 - **Une base, un compte** : le poste n'a pas le compte administrateur de Postgres. Dans le dossier
   d'un projet, le terminal (et donc un agent de code) a le compte de sa base, et lui seul ; les
-  autres bases et celles de la stack le refusent. Database Client (Postgres, Redis) reste installé, avec des
-  connexions à créer à la main.
+  autres bases et celles de la stack le refusent. Database Client (Postgres, Redis) est installé
+  d'office dans VS Code, avec des connexions à créer à la main ; SQLTools ne l'est plus.
 
 **Prêt à l'emploi**
 
@@ -600,12 +597,12 @@ plus tard.
 
 | Commande | Effet |
 |---|---|
-| `codelab create <nom> [--sans-db]` | crée le projet complet : dossier, git, `.gitignore`, `README.md`, `AGENTS.md`, `CLAUDE.md`, les modules `codelab_auth` et `codelab_web`, et sa base de données |
+| `codelab create <nom> [--sans-db]` | crée le projet complet : dossier, git, `.gitignore`, `README.md`, `AGENTS.md`, `CLAUDE.md`, les modules `codelab_auth` et `codelab_web`, et sa base de données ; depuis le terminal de VS Code, l'ouvre dans une nouvelle fenêtre, à sa racine (`--sans-ouvrir` pour s'en passer) |
 | `codelab update [projet] [--tous]` | met un projet existant à jour (manuel de l'agent, `CLAUDE.md`, modules, `.gitignore`, base) sans rien effacer ; `--tous` pour chaque projet, à lancer après une mise à jour de CodeLab |
 | `codelab video [projet]` | la vidéo de présentation, en un geste depuis le terminal de VS Code : pose au besoin un scénario (`video/scenario.mjs`, un tour automatique de l'application, rien à remplir), le joue dans Chromium, ajoute une voix off française et l'habille comme une pub (titre animé, application dans une fenêtre sur fond vivant, sous-titres, carton de fin, musique composée sur place) dans `video/presentation.mp4` |
 | `codelab memory` | quand VS Code ou un agent redémarre sans cesse : le plafond mémoire du poste, l'utilisé et le pic, les processus tués faute de mémoire (et quand), les plus gros consommateurs par famille (VS Code, Claude Code, Codex, serveurs de langage…) |
 | `codelab help [commande]` | toutes les commandes (aide en anglais) ; aussi dans *Paramètres > Aide*, pour l'administrateur |
-| `codelab db <nom>`, `codelab vscode-bases` | outils plus fins appelés par `create` et `update` : la base seule, les connexions SQLTools |
+| `codelab db <nom>` | outil plus fin appelé par `create` et `update` : la base seule |
 
 **Raccourcis et agents**
 
