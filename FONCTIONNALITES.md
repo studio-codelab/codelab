@@ -182,9 +182,9 @@ détaillée. La sécurité a son propre document : [`SECURITE.md`](SECURITE.md).
   - **Texte lisible au téléphone** : un nom long passe à la ligne (trois lignes sur une tuile, deux
     « À la une ») au lieu de déborder ; les onglets d'une fiche défilent au doigt ; une adresse
     mail se coupe plutôt que de cacher la suite. **Boutons** de hauteur régulière, 44 px au doigt,
-    en forme de **capsule** comme dans une application, au fond net (un reflet en haut, une arête
-    sombre en bas, dans la couleur choisie et dans les deux thèmes), qui **se creusent** à l'appui ;
-    les icônes sont **rondes**.
+    en forme de **capsule** comme dans une application, **texturés** (un grain très fin, un reflet en
+    haut, une arête sombre en bas, dans la couleur choisie et dans les deux thèmes), qui **se
+    creusent** à l'appui ; les icônes sont **rondes**.
   - **Un appui clique à tous les coups**, au doigt : deux appuis rapides ne font plus zoomer la page
     (le zoom à deux doigts reste permis dans un onglet) ; un bouton s'enfonce sans rétrécir, et un
     appui près de son bord compte ; une petite icône, une puce ou un onglet reçoivent l'appui jusqu'à

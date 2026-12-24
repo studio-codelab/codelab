@@ -240,14 +240,14 @@ html{touch-action:manipulation}
 :where(button.principal,.secondaire,.bouton-geste,.autres-moyens button){position:relative;isolation:isolate;
  -webkit-tap-highlight-color:transparent;box-shadow:var(--biseau),0 1px 2px var(--shadow)}
 :where(button.principal,.secondaire,.bouton-geste,.autres-moyens button)::before{content:"";position:absolute;
- inset:0;z-index:-1;border-radius:inherit;pointer-events:none;background:var(--relief)}
+ inset:0;z-index:-1;border-radius:inherit;pointer-events:none;background:var(--grain),var(--relief)}
 .secondaire::before,.autres-moyens button::before{inset:-1px}
 :where(button.principal,.secondaire,.bouton-geste,.autres-moyens button):not(:disabled):active::before{
- background:var(--relief-appui);box-shadow:inset 0 1px 3px var(--shadow-2)}
+ background:var(--grain),var(--relief-appui);box-shadow:inset 0 1px 3px var(--shadow-2)}
 :where(button.principal,.secondaire,.bouton-geste,.autres-moyens button):not(:disabled):active{
  transform:translateY(1px);box-shadow:none}
 button.principal{box-shadow:var(--biseau),0 1px 2px var(--shadow-2),
- 0 10px 24px -10px color-mix(in srgb,var(--accent) 50%,transparent)}
+ 0 6px 14px -8px color-mix(in srgb,var(--accent) 36%,transparent)}
 button.principal:disabled{box-shadow:none}
 </style></head><body>
 <div id="defile">

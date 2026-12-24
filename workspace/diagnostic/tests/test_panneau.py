@@ -3674,22 +3674,18 @@ def test_la_matiere_des_boutons_vient_du_theme():
 
 @pytest.mark.parametrize("nom", PAGES_TACTILES)
 def test_un_bouton_a_de_la_matiere_et_s_enfonce_sans_retrecir(nom):
-    """Le reflet passe SOUS le texte du bouton (un ::before a -1 dans une
-    pile isolee) : le fond de chaque variante reste le sien, et un survol qui
-    le change n'efface pas le reflet. A l'appui, le bouton descend d'un pixel,
-    sans retrecir : avec scale(.97), un appui pres du bord tombait hors du
-    bouton deja retreci. Safari sur iPhone n'applique :active que si un
-    ecouteur de toucher existe. Le grain a ete retire des boutons du panneau
-    (demande « plus elegant, plus application ») : la matiere, c'est le reflet
-    seul -- le jeton --grain reste dans theme.css pour les applications."""
+    """Le grain et le reflet passent SOUS le texte du bouton (un ::before a
+    -1 dans une pile isolee) : le fond de chaque variante reste le sien, et
+    un survol qui le change n'efface pas la texture. A l'appui, le bouton
+    descend d'un pixel, sans retrecir : avec scale(.97), un appui pres du
+    bord tombait hors du bouton deja retreci. Safari sur iPhone n'applique
+    :active que si un ecouteur de toucher existe."""
     page = _page_panneau(nom)
     css = _feuilles_de_style(page)
     assert "isolation:isolate" in css
     assert re.search(r'::before\{content:"";position:absolute;\s*inset:[-0-9px]+;\s*z-index:-1;', css)
-    assert "background:var(--relief)}" in css
-    assert "background:var(--relief-appui)" in css
-    # Le grain ne colore plus aucun bouton du panneau.
-    assert "var(--grain),var(--relief)" not in css
+    assert "background:var(--grain),var(--relief)}" in css
+    assert "background:var(--grain),var(--relief-appui)" in css
     assert re.search(r":active\{[^}]*transform:translateY\(1px\)", css)
     assert not re.search(r":active[^{}]*\{[^}]*scale\(", css)
     assert "addEventListener('touchstart'" in page
