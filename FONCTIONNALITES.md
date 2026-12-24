@@ -93,6 +93,8 @@ détaillée. La sécurité a son propre document : [`SECURITE.md`](SECURITE.md).
     - **La mosaïque va d'un bord à l'autre** : au repos, la première tuile s'aligne sur le bonjour ;
       en défilant, les tuiles passent jusqu'au bord gauche de la fenêtre. La recherche est tout à
       droite, alignée sur le bouton du compte.
+    - **Une amorce de défilement** : quand il reste des tuiles à voir, le bord correspondant les fait
+      doucement fondre (il n'y a pas de barre de défilement) ; le fondu disparaît une fois au bout.
     - **Réorganiser le hub** (une icône discrète à droite de la recherche ; *Terminé* ou Échap pour
       sortir) : les tuiles tremblent légèrement ; on en attrape une (au doigt, après un appui de
       0,35 s : elle se soulève, le téléphone vibre ; un doigt qui glisse tout de suite fait défiler
