@@ -93,6 +93,8 @@ détaillée. La sécurité a son propre document : [`SECURITE.md`](SECURITE.md).
     - **La mosaïque va d'un bord à l'autre** : au repos, la première tuile s'aligne sur le bonjour ;
       en défilant, les tuiles passent jusqu'au bord gauche de la fenêtre. La recherche est tout à
       droite, alignée sur le bouton du compte.
+    - **Une amorce de défilement** : quand il reste des tuiles à voir, le bord correspondant les fait
+      doucement fondre (il n'y a pas de barre de défilement) ; le fondu disparaît une fois au bout.
     - **Réorganiser le hub** (une icône discrète à droite de la recherche ; *Terminé* ou Échap pour
       sortir) : les tuiles tremblent légèrement ; on en attrape une (au doigt, après un appui de
       0,35 s : elle se soulève, le téléphone vibre ; un doigt qui glisse tout de suite fait défiler
@@ -180,8 +182,9 @@ détaillée. La sécurité a son propre document : [`SECURITE.md`](SECURITE.md).
   - **Texte lisible au téléphone** : un nom long passe à la ligne (trois lignes sur une tuile, deux
     « À la une ») au lieu de déborder ; les onglets d'une fiche défilent au doigt ; une adresse
     mail se coupe plutôt que de cacher la suite. **Boutons** de hauteur régulière, 44 px au doigt,
-    **texturés** (un grain très fin, un reflet en haut, une arête sombre en bas, dans la couleur
-    choisie et dans les deux thèmes), qui **se creusent** à l'appui.
+    en forme de **capsule** comme dans une application, **texturés** (un grain très fin, un reflet en
+    haut, une arête sombre en bas, dans la couleur choisie et dans les deux thèmes), qui **se
+    creusent** à l'appui ; les icônes sont **rondes**.
   - **Un appui clique à tous les coups**, au doigt : deux appuis rapides ne font plus zoomer la page
     (le zoom à deux doigts reste permis dans un onglet) ; un bouton s'enfonce sans rétrécir, et un
     appui près de son bord compte ; une petite icône, une puce ou un onglet reçoivent l'appui jusqu'à
