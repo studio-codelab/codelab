@@ -140,7 +140,10 @@
        --grain        un bruit tres fin, gris, a 5,5 % : il fonce le clair et
                       eclaire le sombre, une seule valeur pour les deux
                       themes. Une image data: -- une page dont la CSP refuse
-                      img-src data: garde simplement des boutons sans grain ;
+                      img-src data: garde simplement des boutons sans grain.
+                      Les boutons du panneau ne s'en servent PLUS (demande
+                      « plus elegant, plus application » : un fond net) ; le
+                      jeton reste ici pour les applications ;
        --relief       le jour venu d'en haut : un reflet clair en haut, une
                       ombre legere en bas ;
        --relief-appui le creux, quand le doigt ou la souris appuie ;

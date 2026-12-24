@@ -416,7 +416,7 @@ html{touch-action:manipulation}
 
 /* ------------------------------ boutons ------------------------------ */
 .btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;
- padding:7px 13px;border:1px solid transparent;font:inherit;
+ padding:7px 16px;border:1px solid transparent;font:inherit;
  font-size:var(--t-m);font-weight:560;cursor:pointer;white-space:nowrap;
  letter-spacing:-.008em;
  transition:background .12s,border-color .12s,color .12s}
@@ -473,7 +473,7 @@ html{touch-action:manipulation}
 .btn-danger-quiet:hover{background:var(--err-bg)}
 .btn-sm{padding:5px 10px;font-size:12px}
 .btn:disabled{opacity:.55;cursor:default}
-.icon-btn{width:32px;height:32px;border-radius:var(--r-s);border:1px solid var(--line2);
+.icon-btn{width:32px;height:32px;border-radius:999px;border:1px solid var(--line2);
  background:var(--surface);color:var(--dim);cursor:pointer;display:grid;place-items:center}
 .icon-btn:hover{color:var(--accent);border-color:var(--accent)}
 .icon-btn svg{width:15px;height:15px}
@@ -484,11 +484,15 @@ html{touch-action:manipulation}
    - une hauteur reguliere (36 px a la souris, 44 px au doigt : la cible
      tactile recommandee par Apple et Google), pour que deux boutons voisins
      ne soient jamais de tailles differentes ;
-   - une matiere : le grain et le jour de theme.css (--grain, --relief),
+   - une matiere : le jour (le reflet venu d'en haut) de theme.css (--relief),
      dans un ::before glisse ENTRE le fond du bouton et son texte -- le
      bouton isole sa pile (isolation), le ::before passe dessous a -1. Le
      fond reste celui de chaque variante, et une regle qui le change
-     (survol, #sec-parametres) n'efface pas la texture ;
+     (survol, #sec-parametres) n'efface pas le reflet. Vecu : « je veux que
+     les boutons soient plus elegants, plus application » -- le grain (le
+     bruit fin, --grain) a ete retire des boutons du panneau pour un fond net,
+     et leur forme est passee a la capsule (border-radius 999px). Le jeton
+     --grain reste dans theme.css : une application peut encore s'en servir ;
    - un biseau (--biseau : arete claire en haut, sombre en bas) et une ombre
      courte, et sous le bouton principal un halo de sa couleur ;
    - un enfoncement a l'appui (:active) : le jour s'inverse en creux,
@@ -513,7 +517,7 @@ html{touch-action:manipulation}
  .seg-toggle button,.ap-outils .dl-btn){position:relative;isolation:isolate}
 :where(.btn,.icon-btn,.ap-puces button,.bw-sujets button,.nuancier button,.bento-bouton,
  .seg-toggle button,.ap-outils .dl-btn)::before{content:"";position:absolute;inset:-1px;z-index:-1;
- border-radius:inherit;pointer-events:none;background:var(--grain),var(--relief)}
+ border-radius:inherit;pointer-events:none;background:var(--relief)}
 /* inset:-1px : la matiere couvre aussi la bordure, sans quoi un bouton
    plein (bordure transparente) gardait a l'appui un liseré de sa couleur
    claire autour du creux. Un bouton sans bordure s'arrete a son bord. */
@@ -525,7 +529,7 @@ html{touch-action:manipulation}
 :where(.btn,.icon-btn,.ap-puces button,.bw-sujets button,.nuancier button,.bento-bouton,
  .seg-toggle button,.ap-outils .dl-btn):not(:disabled):active{transform:translateY(1px);box-shadow:none}
 :where(.btn,.icon-btn,.ap-puces button,.bw-sujets button,.nuancier button,.bento-bouton,
- .seg-toggle button,.ap-outils .dl-btn):not(:disabled):active::before{background:var(--grain),var(--relief-appui);
+ .seg-toggle button,.ap-outils .dl-btn):not(:disabled):active::before{background:var(--relief-appui);
  box-shadow:inset 0 1px 3px var(--shadow-2)}
 /* Un bouton discret n'a pas de corps : pas de matiere, un aplat a l'appui. */
 .btn-quiet::before{content:none}
@@ -538,9 +542,9 @@ html{touch-action:manipulation}
 .ap-puces button,.bw-sujets button,.nuancier button,.ap-outils .dl-btn{box-shadow:var(--biseau),0 1px 2px var(--shadow)}
 .btn-primary,.btn-demarrer,.bento-bouton{box-shadow:var(--biseau),0 1px 2px var(--shadow-2)}
 .btn-primary{box-shadow:var(--biseau),0 1px 2px var(--shadow-2),
- 0 6px 16px -6px color-mix(in srgb,var(--accent) 60%,transparent)}
+ 0 10px 24px -10px color-mix(in srgb,var(--accent) 50%,transparent)}
 .btn:disabled,.icon-btn:disabled{box-shadow:none}
-.btn:disabled::before,.icon-btn:disabled::before{background:var(--grain)}
+.btn:disabled::before,.icon-btn:disabled::before{background:none}
 @media (pointer:coarse){
   .btn{min-height:44px}
   .btn-sm{min-height:36px}
@@ -1546,7 +1550,7 @@ body{letter-spacing:-.01em}
 
 /* Les cartes, plus rondes et plus douces. */
 .card{border-color:transparent;box-shadow:0 1px 3px var(--shadow);border-radius:var(--r)}
-.btn{border-radius:12px}
+.btn{border-radius:999px}
 input,select,textarea{border-radius:12px}
 .modal{border-radius:24px}
 
@@ -2157,7 +2161,7 @@ a.pj:hover{border-color:var(--accent)}
  background:var(--surface);border:1px solid var(--line);color:var(--txt);text-decoration:none}
 /* ---- le menu d'une application : trois points dans le coin de la tuile
    (souris), un appui long (doigt), ou le clic droit ---- */
-.btn-menu-app{position:absolute;right:10px;bottom:10px;width:32px;height:32px;border-radius:10px;border:0;
+.btn-menu-app{position:absolute;right:10px;bottom:10px;width:32px;height:32px;border-radius:999px;border:0;
  display:grid;place-items:center;background:transparent;color:var(--dim);cursor:pointer;
  transition:background .12s,color .12s,opacity .12s}
 .btn-menu-app svg{width:18px;height:18px;fill:currentColor;stroke:none}
