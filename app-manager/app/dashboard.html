@@ -416,7 +416,7 @@ html{touch-action:manipulation}
 
 /* ------------------------------ boutons ------------------------------ */
 .btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;
- padding:7px 13px;border:1px solid transparent;font:inherit;
+ padding:7px 16px;border:1px solid transparent;font:inherit;
  font-size:var(--t-m);font-weight:560;cursor:pointer;white-space:nowrap;
  letter-spacing:-.008em;
  transition:background .12s,border-color .12s,color .12s}
@@ -473,7 +473,7 @@ html{touch-action:manipulation}
 .btn-danger-quiet:hover{background:var(--err-bg)}
 .btn-sm{padding:5px 10px;font-size:12px}
 .btn:disabled{opacity:.55;cursor:default}
-.icon-btn{width:32px;height:32px;border-radius:var(--r-s);border:1px solid var(--line2);
+.icon-btn{width:32px;height:32px;border-radius:999px;border:1px solid var(--line2);
  background:var(--surface);color:var(--dim);cursor:pointer;display:grid;place-items:center}
 .icon-btn:hover{color:var(--accent);border-color:var(--accent)}
 .icon-btn svg{width:15px;height:15px}
@@ -488,7 +488,9 @@ html{touch-action:manipulation}
      dans un ::before glisse ENTRE le fond du bouton et son texte -- le
      bouton isole sa pile (isolation), le ::before passe dessous a -1. Le
      fond reste celui de chaque variante, et une regle qui le change
-     (survol, #sec-parametres) n'efface pas la texture ;
+     (survol, #sec-parametres) n'efface pas la texture. Vecu : « je veux que
+     les boutons soient plus elegants, plus application » -- leur forme est
+     passee a la capsule (border-radius 999px), comme une application ;
    - un biseau (--biseau : arete claire en haut, sombre en bas) et une ombre
      courte, et sous le bouton principal un halo de sa couleur ;
    - un enfoncement a l'appui (:active) : le jour s'inverse en creux,
@@ -538,7 +540,7 @@ html{touch-action:manipulation}
 .ap-puces button,.bw-sujets button,.nuancier button,.ap-outils .dl-btn{box-shadow:var(--biseau),0 1px 2px var(--shadow)}
 .btn-primary,.btn-demarrer,.bento-bouton{box-shadow:var(--biseau),0 1px 2px var(--shadow-2)}
 .btn-primary{box-shadow:var(--biseau),0 1px 2px var(--shadow-2),
- 0 6px 16px -6px color-mix(in srgb,var(--accent) 60%,transparent)}
+ 0 6px 14px -8px color-mix(in srgb,var(--accent) 36%,transparent)}
 .btn:disabled,.icon-btn:disabled{box-shadow:none}
 .btn:disabled::before,.icon-btn:disabled::before{background:var(--grain)}
 @media (pointer:coarse){
@@ -1546,7 +1548,7 @@ body{letter-spacing:-.01em}
 
 /* Les cartes, plus rondes et plus douces. */
 .card{border-color:transparent;box-shadow:0 1px 3px var(--shadow);border-radius:var(--r)}
-.btn{border-radius:12px}
+.btn{border-radius:999px}
 input,select,textarea{border-radius:12px}
 .modal{border-radius:24px}
 
@@ -1832,6 +1834,26 @@ input,select,textarea{border-radius:12px}
  padding-left:var(--gouttiere) !important;padding-right:28px !important;
  height:var(--bento-h,560px);overflow-x:auto;overflow-y:hidden;overscroll-behavior-x:contain;
  padding:2px 2px 12px}
+/* L'AMORCE DE DEFILEMENT. Vecu : « le texte s'affiche bizarrement, des
+   graphiques chevauchent le texte » -- en fait, a une largeur comme 1440 px
+   la derniere tuile passe sous le bord droit de la mosaique, qui defile a
+   l'horizontale. Comme les barres de defilement sont masquees partout
+   (theme.css, « *::-webkit-scrollbar »), ce rognage se lisait comme un bug au
+   lieu d'une invitation a faire defiler. Un fondu en transparence sur le bord
+   ou il reste des tuiles fait fondre la tuile sous le bord : « il y en a plus
+   par la ». panneau.js (majFonduHub) pose « fondu-droite » / « fondu-gauche »
+   selon scrollLeft, et les retire au bout de la course -- la derniere tuile
+   n'est alors plus voilee. Horizontal seulement : a la verticale (telephone,
+   reglage « defilement vertical ») la mosaique defile vers le bas et ce
+   masque n'aurait pas de sens (d'ou le garde :not(.hub-vertical)).
+   ESSAYE ET ECARTE : rendre la barre de defilement visible -- contraire au
+   parti pris sans barre de tout le panneau ; retrecir les tuiles pour tout
+   faire tenir -- changerait l'echelle partout et ne reglerait rien des qu'il
+   y a plus d'applications, ce que le defilement resout deja ; un fondu
+   constant (sans JS) -- il voilait la derniere tuile meme arrive au bout. */
+:root:not(.hub-vertical) #hub-liste.bento.fondu-droite{-webkit-mask-image:linear-gradient(to right,#000 calc(100% - 48px),transparent);mask-image:linear-gradient(to right,#000 calc(100% - 48px),transparent)}
+:root:not(.hub-vertical) #hub-liste.bento.fondu-gauche{-webkit-mask-image:linear-gradient(to left,#000 calc(100% - 48px),transparent);mask-image:linear-gradient(to left,#000 calc(100% - 48px),transparent)}
+:root:not(.hub-vertical) #hub-liste.bento.fondu-gauche.fondu-droite{-webkit-mask-image:linear-gradient(to right,transparent,#000 48px,#000 calc(100% - 48px),transparent);mask-image:linear-gradient(to right,transparent,#000 48px,#000 calc(100% - 48px),transparent)}
 .hub-grille{display:grid;grid-auto-flow:column dense;grid-template-rows:repeat(3,minmax(0,1fr));
  grid-auto-columns:var(--cel);gap:14px}
 #hub-liste.zones{display:flex;gap:44px;align-items:stretch}
@@ -2137,7 +2159,7 @@ a.pj:hover{border-color:var(--accent)}
  background:var(--surface);border:1px solid var(--line);color:var(--txt);text-decoration:none}
 /* ---- le menu d'une application : trois points dans le coin de la tuile
    (souris), un appui long (doigt), ou le clic droit ---- */
-.btn-menu-app{position:absolute;right:10px;bottom:10px;width:32px;height:32px;border-radius:10px;border:0;
+.btn-menu-app{position:absolute;right:10px;bottom:10px;width:32px;height:32px;border-radius:999px;border:0;
  display:grid;place-items:center;background:transparent;color:var(--dim);cursor:pointer;
  transition:background .12s,color .12s,opacity .12s}
 .btn-menu-app svg{width:18px;height:18px;fill:currentColor;stroke:none}

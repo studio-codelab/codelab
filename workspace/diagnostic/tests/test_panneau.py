@@ -2164,6 +2164,33 @@ def test_la_mosaique_defile_a_l_horizontale_et_a_la_verticale_sur_telephone():
 
 
 
+def test_la_mosaique_annonce_qu_elle_defile_par_un_fondu_de_bord():
+    """Vecu : « le texte s'affiche bizarrement, des graphiques chevauchent le
+    texte ». A une largeur comme 1440 px, la derniere tuile passe sous le bord
+    droit de la mosaique, qui defile a l'horizontale sans barre (masquee
+    partout). Un fondu sur le bord ou il RESTE des tuiles dit qu'on peut aller
+    plus loin, et s'efface au bout de la course -- la derniere tuile n'est
+    alors plus voilee. A la verticale (telephone), pas de fondu."""
+    page = _page_panneau("dashboard.html")
+    # Le CSS pose un masque sur chaque bord, et jamais a la verticale.
+    for cote in ("fondu-droite", "fondu-gauche"):
+        regle = page.split("#hub-liste.bento.%s{" % cote)[1].split("}")[0]
+        assert "mask-image:linear-gradient" in regle, cote
+    assert page.count(":root:not(.hub-vertical) #hub-liste.bento.fondu") == 3
+    # Le JS : les classes suivent scrollLeft, et se retirent hors mosaique ou
+    # a la verticale.
+    corps = page.split("function majFonduHub(")[1].split("\n}")[0]
+    assert "!horizontal()" in corps
+    assert "classList.remove('fondu-gauche', 'fondu-droite')" in corps
+    assert "scrollLeft < max-2" in corps and "scrollLeft > 2" in corps
+    assert "toggle('fondu-droite'" in corps and "toggle('fondu-gauche'" in corps
+    # Accroche a chaque peinture (ajusterBento) et pendant le defilement.
+    assert "majFonduHub();" in page.split("function ajusterBento(")[1].split("\n}")[0]
+    assert "$('hub-liste').addEventListener('scroll', majFonduHub" in page
+
+
+
+
 def test_a_la_une_montre_un_apercu_de_la_derniere_application_ouverte(deux_espaces):
     page = _page_panneau("dashboard.html")
     une = page.split("function widgetApercu(")[1].split("\n}")[0]
@@ -3662,6 +3689,16 @@ def test_un_bouton_a_de_la_matiere_et_s_enfonce_sans_retrecir(nom):
     assert re.search(r":active\{[^}]*transform:translateY\(1px\)", css)
     assert not re.search(r":active[^{}]*\{[^}]*scale\(", css)
     assert "addEventListener('touchstart'" in page
+
+
+def test_les_boutons_du_panneau_sont_des_capsules():
+    """Vecu : « je veux que les boutons soient plus elegants, plus
+    application ». Les boutons d'action du hub prennent la forme d'une
+    capsule (border-radius 999px), comme une application -- l'icone, ronde,
+    comprise. Les reglages l'avaient deja (#sec-parametres)."""
+    css = _feuilles_de_style(_page_panneau("dashboard.html"))
+    assert ".btn{border-radius:999px}" in css
+    assert re.search(r"\.icon-btn\{width:32px;height:32px;border-radius:999px", css)
 
 
 @pytest.mark.parametrize("nom", ("dashboard.html", PAGE_MESSAGES))

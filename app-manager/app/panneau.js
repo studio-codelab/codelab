@@ -2334,8 +2334,24 @@ function remplirEnGardant(el, html){
    moins quatre : la hauteur d'un grand widget). A la verticale, et sur
    telephone, CSS reprend la main : la page defile. */
 function horizontal(){ return !ecranMobile() && !document.documentElement.classList.contains('hub-vertical'); }
+/* L'AMORCE DE DEFILEMENT. La mosaique defile a l'horizontale sans barre
+   (masquee partout, theme.css) : un fondu sur le bord ou il RESTE des tuiles
+   dit qu'on peut aller plus loin, et s'efface au bout de la course. Le CSS
+   (dashboard.html, « L'AMORCE DE DEFILEMENT ») porte les masques ; ici on
+   pose seulement les classes selon la position. A la verticale ou hors
+   mosaique, on les retire. */
+function majFonduHub(){
+  const el=$('hub-liste');
+  if(!el.classList.contains('bento') || !horizontal()){
+    el.classList.remove('fondu-gauche', 'fondu-droite'); return;
+  }
+  const max=el.scrollWidth - el.clientWidth;
+  el.classList.toggle('fondu-droite', max>2 && el.scrollLeft < max-2);
+  el.classList.toggle('fondu-gauche', el.scrollLeft > 2);
+}
 function ajusterBento(){
   const el=$('hub-liste');
+  majFonduHub();
   if(!el.classList.contains('bento')) return;
   if(!horizontal()){ el.style.removeProperty('--bento-h'); el.style.removeProperty('--rangees'); return; }
   const d=defileur();
@@ -2384,6 +2400,8 @@ $('hub-liste').addEventListener('wheel', e=>{
 ['pointerdown','touchstart'].forEach(t=>$('hub-liste').addEventListener(t, ()=>{
   if(molette){ cancelAnimationFrame(molette.raf); molette=null; }
 }, {passive:true}));
+/* Pendant le defilement, l'amorce de fondu suit la position. */
+$('hub-liste').addEventListener('scroll', majFonduHub, {passive:true});
 
 /* ---- composer : modifier, deplacer, retirer, changer de taille ---- */
 function basculerEdition(){
