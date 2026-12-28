@@ -215,7 +215,9 @@ Le panneau occupe 50 à 100 Mo en mémoire. Ce qui coûte cher, et ce qu'il ne f
 - **un relevé des ports par ligne** (`psutil.net_connections()`) : une liste en fait un seul
   (`_ports_ecoutes`), une tuile de service aucun ;
 - **la limite de connexions de waitress** : 100 par défaut, relevée à `APP_MANAGER_CONNEXIONS` ;
-- **une compression à chaque requête** : le script du panneau est compressé une fois, au démarrage.
+- **une compression à chaque requête** : le script du panneau est compressé une fois, au démarrage ;
+- **une ressource fixe renvoyée en entier alors qu'elle n'a pas changé** : `theme.css`, `mode.js` et
+  les icônes portent une empreinte (`ETag`), et le navigateur reçoit un 304 vide (`revalidable`).
 
 ## Sauvegardes
 

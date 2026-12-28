@@ -5492,6 +5492,22 @@ def test_la_surveillance_externe_n_accepte_que_https_et_verifie_l_adresse(client
 
 
 
+def test_une_ressource_fixe_inchangee_ne_se_renvoie_pas(client):
+    """Vecu (mesure depuis internet) : theme.css, mode.js et les icones
+    repartaient en entier a chaque revalidation, faute d'ETag."""
+    for adresse in ("/theme.css", "/mode.js", "/codelab-onglet.png", "/apple-touch-icon.png"):
+        for encodage in ("gzip", "identity"):
+            entetes = {"Accept-Encoding": encodage}
+            r = client.get(adresse, headers=entetes)
+            assert r.status_code == 200 and r.data, adresse
+            relu = client.get(adresse, headers=dict(entetes, **{"If-None-Match": r.headers["ETag"]}))
+            assert relu.status_code == 304 and not relu.data, adresse
+            assert relu.headers["Cache-Control"] == r.headers["Cache-Control"], adresse
+            # Une nouvelle version du panneau, elle, repart en entier.
+            ancien = client.get(adresse, headers=dict(entetes, **{"If-None-Match": 'W/"ancienne"'}))
+            assert ancien.status_code == 200 and ancien.data == r.data, adresse
+
+
 def test_le_panneau_compresse_sans_exposer_le_jeton(client):
     client.post("/login", json={"nom": "admin", "password": "secret-de-test"})
     r = client.get("/", headers={"Accept-Encoding": "gzip"})
@@ -12409,6 +12425,17 @@ def test_les_dependances_du_panneau_sont_lisibles_par_le_scan_et_dependabot():
     racine = os.path.dirname(DOSSIER_PANNEAU)
     dependabot = open(os.path.join(racine, ".github", "dependabot.yml"), encoding="utf-8").read()
     assert "package-ecosystem: pip" in dependabot and "directory: /app-manager" in dependabot
+
+
+def test_la_ci_teste_les_versions_que_l_image_livre():
+    """Vecu : les versions etaient recopiees dans le workflow. Dependabot
+    montait celles de l'image seulement, et la CI validait webauthn 3.0.0 et
+    cryptography 50.0.1 pour une image en 3.0.1 et 51.0.1."""
+    racine = os.path.dirname(DOSSIER_PANNEAU)
+    ci = open(os.path.join(racine, ".github", "workflows", "build-images.yml"),
+              encoding="utf-8").read()
+    installations = [l.strip() for l in ci.splitlines() if "run: pip install" in l]
+    assert installations == ["run: pip install -r app-manager/requirements.txt pyyaml"]
 
 
 
