@@ -2097,6 +2097,21 @@ def compresser(reponse):
     return reponse
 
 
+def revalidable(reponse):
+    """Une ressource publique et fixe, avec son empreinte (ETag) : inchangee,
+    le navigateur recoit un 304 sans corps au lieu du fichier entier.
+
+    Vecu (mesure depuis internet) : theme.css, mode.js et les icones se
+    disaient a revalider, sans rien pour le faire. Chaque revalidation
+    renvoyait donc tout, 20 Ko, et recompressait le theme et le script.
+    « weak » : la meme empreinte vaut pour la version gzip et la version en
+    clair (compresser() passe apres). A n'appeler que sur un contenu qui ne
+    porte aucune valeur de session.
+    """
+    reponse.add_etag(weak=True)
+    return reponse.make_conditional(request)
+
+
 # ------------------- une reference pour chaque panne -------------------
 #
 # « (reponse 500) » ne disait ni quoi faire ni ou chercher. Chaque reponse
@@ -12708,7 +12723,7 @@ flask_app.add_url_rule("/" + MAILPIT_NOM, "ouvrir_mailpit_sans_barre",
 def favicon_panneau():
     r = Response(ICONE_CODELAB_PNG, mimetype="image/png")
     r.headers["Cache-Control"] = "no-cache"
-    return r
+    return revalidable(r)
 
 
 # LE PANNEAU S'AJOUTE A L'ECRAN D'ACCUEIL D'UN TELEPHONE.
@@ -12732,7 +12747,7 @@ def favicon_panneau():
 def ecran_accueil_icone():
     r = Response(ICONE_ECRAN_ACCUEIL_PNG, mimetype="image/png")
     r.headers["Cache-Control"] = "no-cache"
-    return r
+    return revalidable(r)
 
 
 # L'ECRAN DE DEMARRAGE. Ouverte depuis l'icone, une application web iOS
@@ -13215,10 +13230,11 @@ def theme_css():
 
     Un cache court plutot qu'aucun : le fichier ne change qu'au deploiement
     d'une nouvelle image, mais une minute suffit a eviter de le redemander a
-    chaque page sans qu'une mise a jour tarde a se voir.
+    chaque page sans qu'une mise a jour tarde a se voir. Passe la minute,
+    l'empreinte evite de le renvoyer s'il n'a pas change (revalidable).
     """
-    return Response(THEME_CSS, mimetype="text/css",
-                    headers={"Cache-Control": "public, max-age=60"})
+    return revalidable(Response(THEME_CSS, mimetype="text/css",
+                                headers={"Cache-Control": "public, max-age=60"}))
 
 
 @flask_app.get("/mode.js")
@@ -13229,8 +13245,8 @@ def mode_js():
     connexion en a besoin, et il n'y a la qu'une detection d'affichage. Meme
     cache court.
     """
-    return Response(MODE_JS, mimetype="text/javascript",
-                    headers={"Cache-Control": "public, max-age=60"})
+    return revalidable(Response(MODE_JS, mimetype="text/javascript",
+                                headers={"Cache-Control": "public, max-age=60"}))
 
 
 def _json_dans_un_script(valeur):
